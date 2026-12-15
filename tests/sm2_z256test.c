@@ -94,27 +94,66 @@ static int test_sm2_z256_from_bytes(void)
 	return 1;
 }
 
+// expected = -1 lets the generic exponentiation determine residuosity.
+static int check_sm2_z256_modp_mont_sqrt(const sm2_z256_t a, int expected)
+{
+	static const sm2_z256_t exponent = {
+		0x4000000000000000, 0xffffffffc0000000, 0xffffffffffffffff, 0x3fffffffbfffffff,
+	};
+	static const sm2_z256_t sentinel = {1, 2, 3, 4};
+	sm2_z256_t ref, check, out, in_place;
+	int ok;
+
+	sm2_z256_modp_mont_exp(ref, a, exponent);
+	sm2_z256_modp_mont_sqr(check, ref);
+	ok = sm2_z256_cmp(check, a) == 0;
+
+	sm2_z256_copy(out, sentinel);
+	sm2_z256_copy(in_place, a);
+	if ((expected >= 0 && ok != expected)
+		|| sm2_z256_modp_mont_sqrt(out, a) != ok
+		|| sm2_z256_cmp(out, ok ? ref : sentinel) != 0
+		|| sm2_z256_modp_mont_sqrt(in_place, in_place) != ok
+		|| sm2_z256_cmp(in_place, ok ? ref : a) != 0) {
+		error_print();
+		return -1;
+	}
+	return 1;
+}
+
 static int test_sm2_z256_modp_mont_sqrt(void)
 {
-	uint64_t a[4];
-	uint64_t neg_a[4];
-	uint64_t mont_a[4];
-	uint64_t mont_sqr_a[4];
-	uint64_t mont_a_[4];
-	uint64_t a_[4];
-	int i;
+	sm2_z256_t zero = {0};
+	sm2_z256_t one = {1};
+	sm2_z256_t a, square, neg;
+	uint8_t seed, digest[32];
+	SM3_CTX ctx;
 
-	for (i = 0; i < 6; i++) {
-		sm2_z256_rand_range(a, sm2_z256_order());
-		sm2_z256_modp_neg(neg_a, a);
+	sm2_z256_modp_to_mont(one, a);
+	sm2_z256_modp_neg(neg, a);
+	if (check_sm2_z256_modp_mont_sqrt(zero, 1) != 1
+		|| check_sm2_z256_modp_mont_sqrt(a, 1) != 1
+		|| check_sm2_z256_modp_mont_sqrt(neg, 0) != 1) {
+		error_print();
+		return -1;
+	}
 
-		sm2_z256_modp_to_mont(a, mont_a);
-		sm2_z256_modp_mont_sqr(mont_sqr_a, mont_a);
-		sm2_z256_modp_mont_sqrt(mont_a_, mont_sqr_a);
-		sm2_z256_modp_from_mont(a_, mont_a_);
+	for (seed = 0; seed < 128; seed++) {
+		sm3_init(&ctx);
+		sm3_update(&ctx, &seed, 1);
+		sm3_finish(&ctx, digest);
+		sm2_z256_from_bytes(a, digest);
+		if (sm2_z256_is_zero(a) || sm2_z256_cmp(a, sm2_z256_prime()) >= 0) {
+			continue;
+		}
 
-		// a_ = sqrt(a^2), a_ should be a or -a
-		if (sm2_z256_cmp(a_, a) != 0 && sm2_z256_cmp(a_, neg_a) != 0) {
+		// any nonzero field element can be interpreted as a Montgomery residue.
+		// since p = 3 mod 4, the negative of a nonzero square is a nonsquare.
+		sm2_z256_modp_mont_sqr(square, a);
+		sm2_z256_modp_neg(neg, square);
+		if (check_sm2_z256_modp_mont_sqrt(a, -1) != 1
+			|| check_sm2_z256_modp_mont_sqrt(square, 1) != 1
+			|| check_sm2_z256_modp_mont_sqrt(neg, 0) != 1) {
 			error_print();
 			return -1;
 		}

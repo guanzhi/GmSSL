@@ -96,6 +96,7 @@ option(ENABLE_SLOW_TEST "Enable slow tests" OFF)
 
 
 
+option(ENABLE_SM2_SQRT_GENERIC "Use generic exponentiation for SM2 field square roots" OFF)
 option(ENABLE_SM2_ARM64 "Enable SM2_Z256 ARMv8 assembly" ${GMSSL_DEFAULT_ENABLE_SM2_ARM64})
 option(ENABLE_SM3_ARM64 "Enable SM3 Arm Neon implementation (10% faster on Apple M2)" ${GMSSL_DEFAULT_ENABLE_SM3_ARM64})
 option(ENABLE_SM4_ARM64 "Enable SM4 AARCH64 assembly implementation" ${GMSSL_DEFAULT_ENABLE_SM4_ARM64})
@@ -322,6 +323,11 @@ if (ENABLE_GMUL_ARM64)
 endif()
 
 
+
+message(STATUS "ENABLE_SM2_SQRT_GENERIC is ${ENABLE_SM2_SQRT_GENERIC}")
+if (ENABLE_SM2_SQRT_GENERIC)
+	set_source_files_properties(src/sm2_z256.c PROPERTIES COMPILE_DEFINITIONS ENABLE_SM2_SQRT_GENERIC)
+endif()
 
 if (ENABLE_SM2_ARM64)
 	message(STATUS "ENABLE_SM2_ARM64 is ON")
@@ -1011,7 +1017,7 @@ endif()
 #
 set(CPACK_PACKAGE_NAME "GmSSL")
 set(CPACK_PACKAGE_VENDOR "GmSSL develop team")
-set(CPACK_PACKAGE_VERSION "3.3.0-dev.1183")
+set(CPACK_PACKAGE_VERSION "3.3.0-dev.1196")
 set(CPACK_PACKAGE_DESCRIPTION_FILE ${PROJECT_SOURCE_DIR}/README.md)
 set(CPACK_NSIS_MODIFY_PATH ON)
 include(CPack)

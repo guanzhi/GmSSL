@@ -799,10 +799,62 @@ const uint64_t SM2_Z256_SQRT_EXP[4] = {
 int sm2_z256_modp_mont_sqrt(sm2_z256_t r, const sm2_z256_t a)
 {
 	sm2_z256_t a_;
-	sm2_z256_t r_; // temp result, prevent call sm2_fp_sqrt(a, a)
+	sm2_z256_t r_; // keep a intact until verification, even when r == a.
 
-	// r = a^((p + 1)/4) when p = 3 (mod 4)
+	// r_ = a^((p + 1)/4) when p = 3 (mod 4)
+#ifdef ENABLE_SM2_SQRT_GENERIC
 	sm2_z256_modp_mont_exp(r_, a, SM2_Z256_SQRT_EXP);
+#else
+	sm2_z256_t m_2, m_5, m_15, m_32;
+	int i, j;
+
+	// m_k = a^(2^k - 1), build m_31 and m_32 with 31 squares and 8 multiplies.
+	sm2_z256_modp_mont_sqr(r_, a);
+	sm2_z256_modp_mont_mul(m_2, r_, a);
+	sm2_z256_modp_mont_sqr(r_, m_2);
+	sm2_z256_modp_mont_mul(r_, r_, a); // m_3
+	sm2_z256_modp_mont_sqr(r_, r_);
+	sm2_z256_modp_mont_sqr(r_, r_);
+	sm2_z256_modp_mont_mul(m_5, r_, m_2);
+
+	sm2_z256_modp_mont_sqr(r_, m_5);
+	for (i = 1; i < 5; i++) {
+		sm2_z256_modp_mont_sqr(r_, r_);
+	}
+	sm2_z256_modp_mont_mul(r_, r_, m_5); // m_10
+	for (i = 0; i < 5; i++) {
+		sm2_z256_modp_mont_sqr(r_, r_);
+	}
+	sm2_z256_modp_mont_mul(m_15, r_, m_5);
+
+	sm2_z256_modp_mont_sqr(r_, m_15);
+	for (i = 1; i < 15; i++) {
+		sm2_z256_modp_mont_sqr(r_, r_);
+	}
+	sm2_z256_modp_mont_mul(r_, r_, m_15); // m_30
+	sm2_z256_modp_mont_sqr(r_, r_);
+	sm2_z256_modp_mont_mul(r_, r_, a); // m_31
+	sm2_z256_modp_mont_sqr(m_32, r_);
+	sm2_z256_modp_mont_mul(m_32, m_32, a);
+
+	// append a zero and four blocks of 32 ones.
+	sm2_z256_modp_mont_sqr(r_, r_);
+	for (i = 0; i < 4; i++) {
+		for (j = 0; j < 32; j++) {
+			sm2_z256_modp_mont_sqr(r_, r_);
+		}
+		sm2_z256_modp_mont_mul(r_, r_, m_32);
+	}
+
+	// append 31 zeros, a one and 62 zeros.
+	for (i = 0; i < 32; i++) {
+		sm2_z256_modp_mont_sqr(r_, r_);
+	}
+	sm2_z256_modp_mont_mul(r_, r_, a);
+	for (i = 0; i < 62; i++) {
+		sm2_z256_modp_mont_sqr(r_, r_);
+	}
+#endif
 
 	// check r^2 == a
 	sm2_z256_modp_mont_sqr(a_, r_);
