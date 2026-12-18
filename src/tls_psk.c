@@ -1566,7 +1566,7 @@ int tls13_process_client_pre_shared_key_from_ticket(TLS_CONNECT *conn,
 		}
 		if ((ret = tls13_psk_binder_verify(conn->digest,
 			pre_shared_key, sizeof(pre_shared_key),
-			&dgst_ctx, binder, binderlen)) != 1) {
+			&dgst_ctx, binder, binderlen)) < 0) {
 			error_print();
 			return -1;
 		} else if (ret == 0) {
