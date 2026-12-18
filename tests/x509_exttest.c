@@ -587,6 +587,17 @@ static int test_x509_basic_constraints(void)
 		return -1;
 	}
 
+	buf[0] = 0x30; // empty SEQUENCE, cA defaults to FALSE
+	buf[1] = 0x00;
+	cp = buf; len = 2;
+	if (x509_basic_constraints_from_der(&ca, &path, &cp, &len) != 1
+		|| asn1_check(ca == -1) != 1
+		|| asn1_check(path == -1) != 1
+		|| asn1_length_is_zero(len) != 1) {
+		error_print();
+		return -1;
+	}
+
 	printf("%s() ok\n", __FUNCTION__);
 	return 1;
 }
