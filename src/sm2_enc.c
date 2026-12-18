@@ -53,8 +53,8 @@ int sm2_kdf(const uint8_t *in, size_t inlen, size_t outlen, uint8_t *out)
 		outlen -= len;
 	}
 
-	memset(&ctx, 0, sizeof(SM3_CTX));
-	memset(dgst, 0, sizeof(dgst));
+	gmssl_secure_clear(&ctx, sizeof(SM3_CTX));
+	gmssl_secure_clear(dgst, sizeof(dgst));
 	return 1;
 }
 

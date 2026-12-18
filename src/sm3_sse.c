@@ -10,6 +10,7 @@
 
 #include <string.h>
 #include <gmssl/sm3.h>
+#include <gmssl/mem.h>
 #include <gmssl/error.h>
 #include <gmssl/endian.h>
 #include <immintrin.h>
@@ -247,6 +248,7 @@ void sm3_finish(SM3_CTX *ctx, uint8_t *digest)
 	for (i = 0; i < 8; i++) {
 		PUTU32(digest + i*4, ctx->digest[i]);
 	}
+	gmssl_secure_clear(ctx, sizeof(*ctx));
 }
 
 void sm3_digest(const uint8_t *msg, size_t msglen,
@@ -256,5 +258,5 @@ void sm3_digest(const uint8_t *msg, size_t msglen,
 	sm3_init(&ctx);
 	sm3_update(&ctx, msg, msglen);
 	sm3_finish(&ctx, dgst);
-	memset(&ctx, 0, sizeof(ctx));
+	gmssl_secure_clear(&ctx, sizeof(ctx));
 }
