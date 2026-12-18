@@ -1189,10 +1189,10 @@ int sphincs_fors_signature_from_bytes(SPHINCS_FORS_SIGNATURE *sig, const uint8_t
 	}
 	memcpy(sig->fors_sk, *in, sizeof(sphincs_hash128_t) * SPHINCS_FORS_NUM_TREES);
 	*in += sizeof(sphincs_hash128_t) * SPHINCS_FORS_NUM_TREES;
-	*inlen += sizeof(sphincs_hash128_t) * SPHINCS_FORS_NUM_TREES;
+	*inlen -= sizeof(sphincs_hash128_t) * SPHINCS_FORS_NUM_TREES;
 	memcpy(sig->auth_path, *in, sizeof(sphincs_hash128_t) * SPHINCS_FORS_TREE_HEIGHT * SPHINCS_FORS_NUM_TREES);
 	*in += sizeof(sphincs_hash128_t) * SPHINCS_FORS_TREE_HEIGHT * SPHINCS_FORS_NUM_TREES;
-	*inlen += sizeof(sphincs_hash128_t) * SPHINCS_FORS_TREE_HEIGHT * SPHINCS_FORS_NUM_TREES;
+	*inlen -= sizeof(sphincs_hash128_t) * SPHINCS_FORS_TREE_HEIGHT * SPHINCS_FORS_NUM_TREES;
 	return 1;
 }
 
@@ -1370,6 +1370,10 @@ int sphincs_signature_to_bytes(const SPHINCS_SIGNATURE *sig, uint8_t **out, size
 int sphincs_signature_from_bytes(SPHINCS_SIGNATURE *sig, const uint8_t **in, size_t *inlen)
 {
 	if (!sig || !in || !(*in) || !inlen) {
+		error_print();
+		return -1;
+	}
+	if (*inlen < sizeof(SPHINCS_SIGNATURE)) {
 		error_print();
 		return -1;
 	}
