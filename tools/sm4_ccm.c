@@ -299,6 +299,7 @@ end:
 	gmssl_secure_clear(&sm4_key, sizeof(sm4_key));
 	if (infile && infp) fclose(infp);
 	if (outfile && outfp) fclose(outfp);
+	if (aad_buf) free(aad_buf);
 	if (inbuf) free(inbuf);
 	if (outbuf) free(outbuf);
 	return ret;
