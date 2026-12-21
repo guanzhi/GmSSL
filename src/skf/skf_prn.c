@@ -270,8 +270,11 @@ ULONG DEVAPI SKF_PrintECCSignature(FILE *fp, const ECCSIGNATUREBLOB *blob)
 ULONG DEVAPI SKF_GetAlgorName(ULONG ulAlgID, LPSTR *szName)
 {
 	char *name;
+	if (!szName) {
+		return SAR_INVALIDPARAMERR;
+	}
 	if ((name = skf_algor_name(ulAlgID)) != NULL) {
-		*szName = (LPSTR)&name;
+		*szName = (LPSTR)name;
 		return SAR_OK;
 	}
 	return SAR_FAIL;
