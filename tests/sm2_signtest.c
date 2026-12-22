@@ -329,6 +329,69 @@ static int test_sm2_sign_reset(void)
 	return 1;
 }
 
+// With s = -r * d / (1 + d) and t = r + s, [s]G + [t]P is the point at infinity.
+// sm2_do_verify used to take x = 0 for it, so (r, s) was accepted when e = r.
+static int test_sm2_verify_infinity(void)
+{
+	SM2_KEY sm2_key;
+	SM2_VERIFY_CTX verify_ctx;
+	SM2_SIGNATURE sig;
+	uint8_t sigbuf[SM2_MAX_SIGNATURE_SIZE];
+	uint8_t *p = sigbuf;
+	size_t siglen = 0;
+	uint8_t dgst[32];
+	SM2_Z256_POINT R;
+	sm2_z256_t d;
+	sm2_z256_t r;
+	sm2_z256_t s;
+	sm2_z256_t t;
+
+	sm2_z256_from_hex(d, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+	sm2_z256_from_hex(r, "2222222222222222222222222222222222222222222222222222222222222222");
+	if (sm2_key_set_private_key(&sm2_key, d) != 1) {
+		error_print();
+		return -1;
+	}
+
+	sm2_z256_modn_add(t, d, sm2_z256_one());
+	sm2_z256_modn_inv(t, t);
+	sm2_z256_modn_mul(s, r, d);
+	sm2_z256_modn_mul(s, s, t);
+	sm2_z256_modn_neg(s, s);
+
+	// make sure that [s]G + [t]P is the point at infinity
+	sm2_z256_modn_add(t, r, s);
+	sm2_z256_point_mul_sum(&R, t, &sm2_key.public_key, s);
+	if (sm2_z256_point_is_at_infinity(&R) != 1) {
+		error_print();
+		return -1;
+	}
+
+	sm2_z256_to_bytes(r, dgst);
+	sm2_z256_to_bytes(r, sig.r);
+	sm2_z256_to_bytes(s, sig.s);
+	if (sm2_signature_to_der(&sig, &p, &siglen) != 1
+		|| sm2_verify_init(&verify_ctx, &sm2_key, NULL, 0) != 1) {
+		error_print();
+		return -1;
+	}
+	if (sm2_do_verify(&sm2_key, dgst, &sig) != -1) {
+		error_print();
+		return -1;
+	}
+	if (sm2_fast_verify(verify_ctx.public_point_table, dgst, &sig) != -1) {
+		error_print();
+		return -1;
+	}
+	if (sm2_verify(&sm2_key, dgst, sigbuf, siglen) != -1) {
+		error_print();
+		return -1;
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
 int main(void)
 {
 	if (test_sm2_signature() != 1) goto err;
@@ -337,6 +400,7 @@ int main(void)
 	if (test_sm2_sign() != 1) goto err;
 	if (test_sm2_sign_ctx() != 1) goto err;
 	if (test_sm2_sign_reset() != 1) goto err;
+	if (test_sm2_verify_infinity() != 1) goto err;
 #if ENABLE_TEST_SPEED
 	if (speed_sm2_sign_ctx() != 1) goto err;
 #endif
