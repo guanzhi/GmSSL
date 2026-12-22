@@ -2137,10 +2137,6 @@ int x509_basic_constraints_from_der(int *ca, int *path_len_cons, const uint8_t *
 		else *ca = *path_len_cons = -1;
 		return ret;
 	}
-	if (dlen == 0) {
-		error_print();
-		return -1;
-	}
 	if (asn1_boolean_from_der(ca, &d, &dlen) < 0
 		|| asn1_int_from_der(path_len_cons, &d, &dlen) < 0
 		|| asn1_length_is_zero(dlen) != 1) {
