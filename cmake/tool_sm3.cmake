@@ -18,3 +18,13 @@ gmssl_expect_stdout("df6b713d38d5a35df6861959e529ed22\n"
 	sm3_pbkdf2 -pass password -salt 0011223344556677 -iter 10000 -outlen 16 -hex)
 gmssl_run(sm3_pbkdf2 -pass password -salt 0011223344556677 -iter 10000 -outlen 16 -bin -out tool_sm3_pbkdf2.bin)
 gmssl_expect_file_hex(tool_sm3_pbkdf2.bin "df6b713d38d5a35df6861959e529ed22")
+
+# sm3 -pubkey hashes Z || M. ENTL is 16 bits, so the identifier has at most 8191 bytes
+gmssl_run(sm2keygen -pass 1234 -out tool_sm3_sm2.pem -pubout tool_sm3_sm2pub.pem)
+set(TOOL_SM3_LONG_ID "A")
+foreach(i RANGE 1 13)
+	set(TOOL_SM3_LONG_ID "${TOOL_SM3_LONG_ID}${TOOL_SM3_LONG_ID}")
+endforeach()
+string(SUBSTRING "${TOOL_SM3_LONG_ID}" 1 -1 TOOL_SM3_MAX_ID)
+gmssl_run(sm3 -pubkey tool_sm3_sm2pub.pem -id "${TOOL_SM3_MAX_ID}" -in_str abc)
+gmssl_expect_fail(sm3 -pubkey tool_sm3_sm2pub.pem -id "${TOOL_SM3_LONG_ID}" -in_str abc)

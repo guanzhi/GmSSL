@@ -11,6 +11,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <gmssl/asn1.h>
+#include <gmssl/hex.h>
 #include <gmssl/rand.h>
 #include <gmssl/error.h>
 #include <gmssl/sm2.h>
@@ -249,6 +250,66 @@ static int test_sm2_sign_ctx(void)
 	return 1;
 }
 
+// ENTL is the bit length of the identifier in two bytes, so the identifier has at most
+// 8191 bytes. Check the ENTL FFF8 of the longest identifier against a direct SM3 of Z.
+static int test_sm2_compute_z_id_length(void)
+{
+	// a || b || xG || yG
+	char *hex_curve = "fffffffeffffffffffffffffffffffffffffffff00000000fffffffffffffffc"
+		"28e9fa9e9d9f5e344d5a9e4bcf6509a7f39789f515ab8f92ddbcbd414d940e93"
+		"32c4ae2c1f1981195f9904466a39c9948fe30bbff2660be1715a4589334c74c7"
+		"bc3736a2f4f6779c59bdcee36b692153d0a9877cc62a474002df32e52139f0a0";
+	static char id[SM2_MAX_ID_LENGTH + 1];
+	uint8_t entl[2] = { 0xff, 0xf8 };
+	uint8_t curve[128];
+	uint8_t pub[64];
+	uint8_t z[32];
+	uint8_t z_expected[32];
+	SM2_SIGN_CTX sign_ctx;
+	SM2_VERIFY_CTX verify_ctx;
+	size_t len;
+	SM2_KEY key;
+	sm2_z256_t d;
+	SM3_CTX sm3_ctx;
+
+	memset(id, 'A', sizeof(id));
+	hex_to_bytes(hex_curve, strlen(hex_curve), curve, &len);
+	sm2_z256_from_hex(d, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde8");
+	if (sm2_key_set_private_key(&key, d) != 1) {
+		error_print();
+		return -1;
+	}
+	sm2_z256_point_to_bytes(&key.public_key, pub);
+
+	sm3_init(&sm3_ctx);
+	sm3_update(&sm3_ctx, entl, sizeof(entl));
+	sm3_update(&sm3_ctx, (uint8_t *)id, SM2_MAX_ID_LENGTH);
+	sm3_update(&sm3_ctx, curve, sizeof(curve));
+	sm3_update(&sm3_ctx, pub, sizeof(pub));
+	sm3_finish(&sm3_ctx, z_expected);
+
+	if (sm2_compute_z(z, &key.public_key, id, SM2_MAX_ID_LENGTH) != 1
+		|| memcmp(z, z_expected, sizeof(z)) != 0) {
+		error_print();
+		return -1;
+	}
+	if (sm2_compute_z(z, &key.public_key, id, SM2_MAX_ID_LENGTH + 1) != -1
+		|| sm2_compute_z(z, &key.public_key, id, SIZE_MAX) != -1
+		|| sm2_compute_z(z, &key.public_key, "", 0) != 1
+		|| sm2_sign_init(&sign_ctx, &key, "", 0) != -1
+		|| sm2_verify_init(&verify_ctx, &key, "", 0) != -1
+		|| sm2_sign_init(&sign_ctx, &key, id, sizeof(id)) != -1
+		|| sm2_verify_init(&verify_ctx, &key, id, sizeof(id)) != -1
+		|| sm2_sign_init(&sign_ctx, &key, NULL, 0) != 1
+		|| sm2_verify_init(&verify_ctx, &key, NULL, 0) != 1) {
+		error_print();
+		return -1;
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
 static int test_sm2_sign_reset(void)
 {
 	SM2_KEY sm2_key;
@@ -399,6 +460,7 @@ int main(void)
 	if (test_sm2_fast_sign() != 1) goto err;
 	if (test_sm2_sign() != 1) goto err;
 	if (test_sm2_sign_ctx() != 1) goto err;
+	if (test_sm2_compute_z_id_length() != 1) goto err;
 	if (test_sm2_sign_reset() != 1) goto err;
 	if (test_sm2_verify_infinity() != 1) goto err;
 #if ENABLE_TEST_SPEED
