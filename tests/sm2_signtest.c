@@ -102,6 +102,90 @@ static int test_sm2_do_sign(void)
 	return 1;
 }
 
+static void order_minus(sm2_z256_t r, uint64_t c)
+{
+	sm2_z256_t t;
+
+	sm2_z256_set_zero(t);
+	t[0] = c;
+	sm2_z256_sub(r, sm2_z256_order(), t);
+}
+
+// dgst = r - x mod n, with x the x-coordinate of R
+static void digest_from_point(uint8_t dgst[32], const sm2_z256_t r, const SM2_Z256_POINT *R)
+{
+	sm2_z256_t x;
+
+	sm2_z256_point_get_xy(R, x, NULL);
+	if (sm2_z256_cmp(x, sm2_z256_order()) >= 0) {
+		sm2_z256_sub(x, x, sm2_z256_order());
+	}
+	sm2_z256_modn_sub(x, r, x);
+	sm2_z256_to_bytes(x, dgst);
+}
+
+static int check_verify_result(const SM2_KEY *key, const uint8_t dgst[32],
+	const SM2_SIGNATURE *sig, int expected)
+{
+	SM2_VERIFY_CTX ctx;
+	uint8_t der[SM2_MAX_SIGNATURE_SIZE];
+	uint8_t *p = der;
+	size_t len = 0;
+
+	return sm2_verify_init(&ctx, key, NULL, 0) == 1
+		&& sm2_signature_to_der(sig, &p, &len) == 1
+		&& sm2_do_verify(key, dgst, sig) == expected
+		&& sm2_fast_verify(ctx.public_point_table, dgst, sig) == expected
+		&& sm2_verify(key, dgst, der, len) == expected;
+}
+
+// For s = n - 70, sm2_z256_point_mul_generator used to return the point at infinity, so
+// sm2_do_verify computed [t]P instead of [s]G + [t]P. Build the digests for both sums with
+// sm2_z256_point_mul, only the one for [s]G + [t]P is valid.
+static int test_sm2_verify_near_order(void)
+{
+	SM2_KEY key;
+	sm2_z256_t d;
+	SM2_SIGNATURE sig;
+	SM2_Z256_POINT G;
+	SM2_Z256_POINT R;
+	SM2_Z256_POINT T;
+	sm2_z256_t r;
+	sm2_z256_t s;
+	sm2_z256_t t;
+	uint8_t dgst[32];
+
+	sm2_z256_from_hex(d, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+	if (sm2_key_set_private_key(&key, d) != 1) {
+		error_print();
+		return -1;
+	}
+	sm2_z256_from_hex(r, "1111111111111111111111111111111111111111111111111111111111111111");
+	order_minus(s, 70);
+	sm2_z256_modn_add(t, r, s);
+	sm2_z256_to_bytes(r, sig.r);
+	sm2_z256_to_bytes(s, sig.s);
+
+	sm2_z256_point_mul_generator(&G, sm2_z256_one());
+	sm2_z256_point_mul(&R, s, &G);
+	sm2_z256_point_mul(&T, t, &key.public_key);
+	sm2_z256_point_add(&R, &R, &T);
+	digest_from_point(dgst, r, &R);
+	if (!check_verify_result(&key, dgst, &sig, 1)) {
+		error_print();
+		return -1;
+	}
+
+	digest_from_point(dgst, r, &T);
+	if (!check_verify_result(&key, dgst, &sig, -1)) {
+		error_print();
+		return -1;
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
 static int test_sm2_fast_sign(void)
 {
 	SM2_KEY sm2_key;
@@ -396,6 +480,7 @@ int main(void)
 {
 	if (test_sm2_signature() != 1) goto err;
 	if (test_sm2_do_sign() != 1) goto err;
+	if (test_sm2_verify_near_order() != 1) goto err;
 	if (test_sm2_fast_sign() != 1) goto err;
 	if (test_sm2_sign() != 1) goto err;
 	if (test_sm2_sign_ctx() != 1) goto err;

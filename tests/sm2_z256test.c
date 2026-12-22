@@ -946,6 +946,49 @@ static int test_sm2_z256_point_mul_generator(void)
 	return 1;
 }
 
+static void sm2_z256_order_minus(sm2_z256_t r, uint64_t c)
+{
+	sm2_z256_t t;
+
+	sm2_z256_set_zero(t);
+	t[0] = c;
+	sm2_z256_sub(r, sm2_z256_order(), t);
+}
+
+// For k = n - 70 the last window of sm2_z256_point_mul_generator adds a point equal to the
+// accumulator. Compare k = n - 71, n - 70, n - 69 with the variable base multiplication.
+static int test_sm2_z256_point_mul_generator_near_order(void)
+{
+	SM2_Z256_POINT G;
+	SM2_Z256_POINT A;
+	SM2_Z256_POINT B;
+	sm2_z256_t k;
+	uint64_t c;
+
+	sm2_z256_point_mul_generator(&G, sm2_z256_one());
+	sm2_z256_point_mul_generator(&B, sm2_z256_order());
+	if (!sm2_z256_point_is_at_infinity(&B)) {
+		error_print();
+		return -1;
+	}
+
+	for (c = 69; c <= 71; c++) {
+		sm2_z256_order_minus(k, c);
+		sm2_z256_point_mul_generator(&A, k);
+		sm2_z256_point_mul(&B, k, &G);
+
+		if (sm2_z256_point_is_at_infinity(&A)
+			|| sm2_z256_point_is_on_curve(&A) != 1
+			|| sm2_z256_point_equ(&A, &B) != 1) {
+			error_print();
+			return -1;
+		}
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
 static int test_sm2_z256_point_equ(void)
 {
 	struct {
@@ -1118,6 +1161,7 @@ int main(void)
 	if (test_sm2_z256_point_get_xy() != 1) goto err;
 	if (test_sm2_z256_point_add_conjugate() != 1) goto err;
 	if (test_sm2_z256_point_mul_generator() != 1) goto err;
+	if (test_sm2_z256_point_mul_generator_near_order() != 1) goto err;
 	if (test_sm2_z256_point_from_hash() != 1) goto err;
 	if (test_sm2_z256_point_from_x_bytes() != 1) goto err;
 	if (test_sm2_z256_point_to_compressed_octets() != 1) goto err;
