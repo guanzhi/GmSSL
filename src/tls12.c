@@ -804,16 +804,18 @@ static int tls12_select_parameters(TLS_CONNECT *conn,
 	const int *signature_algorithms_cert, size_t signature_algorithms_cert_cnt,
 	const uint8_t *host_name, size_t host_name_len)
 {
-	const uint8_t *cert_chains = conn->ctx->cert_chains;
-	size_t cert_chains_len = conn->ctx->cert_chains_len;
+	const uint8_t *cert_chains;
+	size_t cert_chains_len;
 	size_t cert_chain_idx;
 
-	if (!conn || !common_cipher_suites || !common_cipher_suites_cnt
+	if (!conn || !conn->ctx || !common_cipher_suites || !common_cipher_suites_cnt
 		|| !common_supported_groups || !common_supported_groups_cnt
 		|| !common_signature_algorithms || !common_signature_algorithms_cnt) {
 		error_print();
 		return -1;
 	}
+	cert_chains = conn->ctx->cert_chains;
+	cert_chains_len = conn->ctx->cert_chains_len;
 	if (!cert_chains || !cert_chains_len) {
 		error_print();
 		return -1;
