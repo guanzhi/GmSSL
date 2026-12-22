@@ -72,6 +72,16 @@ int sm2_key_set_public_key(SM2_KEY *key, const SM2_Z256_POINT *public_key)
 		return -1;
 	}
 
+	// is_on_curve accepts the point at infinity and coordinates not less than p
+	if (sm2_z256_cmp(public_key->X, sm2_z256_prime()) >= 0
+		|| sm2_z256_cmp(public_key->Y, sm2_z256_prime()) >= 0
+		|| sm2_z256_cmp(public_key->Z, sm2_z256_prime()) >= 0
+		|| sm2_z256_point_is_at_infinity(public_key) == 1
+		|| sm2_z256_point_is_on_curve(public_key) != 1) {
+		error_print();
+		return -1;
+	}
+
 	key->public_key = *public_key;
 	sm2_z256_set_zero(key->private_key);
 
