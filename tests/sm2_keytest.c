@@ -166,11 +166,117 @@ static int test_sm2_enced_private_key_info(void)
 }
 
 
+static int test_sm2_invalid_public_key(void)
+{
+	SM2_KEY sm2_key;
+	SM2_KEY pub_key;
+	uint8_t points[2][65] = { { 0x04 }, { 0x04 } };
+	uint8_t secret[32];
+	uint8_t buf[256];
+	uint8_t *p;
+	const uint8_t *cp;
+	size_t len;
+	size_t i;
+
+	// points[0] is 04 || 0^64, points[1] is 04 || p || 5a..5a
+	sm2_z256_to_bytes(sm2_z256_prime(), points[1] + 1);
+	memset(points[1] + 33, 0x5a, 32);
+
+	if (sm2_key_generate(&sm2_key) != 1) {
+		error_print();
+		return -1;
+	}
+
+	for (i = 0; i < 2; i++) {
+		// BIT STRING
+		cp = p = buf; len = 0;
+		if (asn1_bit_octets_to_der(points[i], sizeof(points[i]), &p, &len) != 1) {
+			error_print();
+			return -1;
+		}
+		memset(&pub_key, 0, sizeof(pub_key));
+		if (sm2_public_key_from_der(&pub_key, &cp, &len) != -1) {
+			error_print();
+			return -1;
+		}
+
+		// SubjectPublicKeyInfo, the last 65 bytes are the public key
+		cp = p = buf; len = 0;
+		if (sm2_public_key_info_to_der(&sm2_key, &p, &len) != 1) {
+			error_print();
+			return -1;
+		}
+		memcpy(buf + len - 65, points[i], 65);
+		memset(&pub_key, 0, sizeof(pub_key));
+		if (sm2_public_key_info_from_der(&pub_key, &cp, &len) != -1) {
+			error_print();
+			return -1;
+		}
+
+		// peer public key of ECDH
+		if (sm2_ecdh(&sm2_key, points[i], secret) != -1) {
+			error_print();
+			return -1;
+		}
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
+static int test_sm2_key_set_public_key(void)
+{
+	SM2_KEY sm2_key;
+	SM2_KEY pub_key;
+	SM2_Z256_POINT P[4];
+	uint8_t x_bytes[32] = {0};
+	size_t i;
+
+	if (sm2_key_generate(&sm2_key) != 1) {
+		error_print();
+		return -1;
+	}
+
+	// the point at infinity
+	sm2_z256_point_set_infinity(&P[0]);
+	// the point at infinity with Z = p instead of 0
+	sm2_z256_point_set_infinity(&P[1]);
+	sm2_z256_copy(P[1].Z, sm2_z256_prime());
+	// not on the curve
+	P[2] = sm2_key.public_key;
+	P[2].Y[0] ^= 1;
+	// the point with x = 0, X = p instead of 0
+	if (sm2_z256_point_from_x_bytes(&P[3], x_bytes, 0) != 1) {
+		error_print();
+		return -1;
+	}
+	sm2_z256_copy(P[3].X, sm2_z256_prime());
+
+	for (i = 0; i < sizeof(P)/sizeof(P[0]); i++) {
+		if (sm2_key_set_public_key(&pub_key, &P[i]) != -1) {
+			fprintf(stderr, "invalid point %zu\n", i);
+			error_print();
+			return -1;
+		}
+	}
+
+	if (sm2_key_set_public_key(&pub_key, &sm2_key.public_key) != 1
+		|| sm2_public_key_equ(&pub_key, &sm2_key) != 1) {
+		error_print();
+		return -1;
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
 int main(void)
 {
 	if (test_sm2_private_key() != 1) goto err;
 	if (test_sm2_private_key_info() != 1) goto err;
 	if (test_sm2_enced_private_key_info() != 1) goto err;
+	if (test_sm2_invalid_public_key() != 1) goto err;
+	if (test_sm2_key_set_public_key() != 1) goto err;
 	printf("%s all tests passed\n", __FILE__);
 	return 0;
 err:
