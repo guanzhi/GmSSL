@@ -228,7 +228,10 @@ bad:
 		key_opened = 1;
 
 		sm3_init(&sm3_ctx);
-		sm2_compute_z(dgst, &(key.public_key.public_key), id, strlen(id));
+		if (sm2_compute_z(dgst, &(key.public_key.public_key), id, strlen(id)) != 1) {
+			fprintf(stderr, "%s: compute Z failed\n", prog);
+			goto end;
+		}
 		sm3_update(&sm3_ctx, dgst, sizeof(dgst));
 
 		while ((len = fread(buf, 1, sizeof(buf), infp)) > 0) {

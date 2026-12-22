@@ -492,6 +492,11 @@ int sm2_compute_z(uint8_t z[32], const SM2_Z256_POINT *pub, const char *id, size
 		error_print();
 		return -1;
 	}
+	// ENTL is the bit length of the identifier in two bytes
+	if (idlen > SM2_MAX_ID_LENGTH) {
+		error_print();
+		return -1;
+	}
 
 	sm2_z256_point_to_bytes(pub, &zin[18 + 32 * 4]);
 
