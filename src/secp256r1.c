@@ -125,9 +125,9 @@ int secp256r1_modp_neg(secp256r1_t r, const secp256r1_t a) {
 }
 
 int secp256r1_modp_haf(secp256r1_t r, const secp256r1_t a) {
-	int c = 0;
+	uint32_t c = 0;
 	if (a[0] & 1) {
-		c = bn_add(r, a, SECP256R1_P, SECP256R1_K);
+		c = (uint32_t)bn_add(r, a, SECP256R1_P, SECP256R1_K);
 	} else {
 		bn_copy(r, a, SECP256R1_K);
 	}
@@ -139,7 +139,7 @@ int secp256r1_modp_haf(secp256r1_t r, const secp256r1_t a) {
 	r[4] = (r[4] >> 1) | ((r[5] & 1) << 31);
 	r[5] = (r[5] >> 1) | ((r[6] & 1) << 31);
 	r[6] = (r[6] >> 1) | ((r[7] & 1) << 31);
-	r[7] = (r[7] >> 1) | ((c & 1) << 31);
+	r[7] = (r[7] >> 1) | ((c & 1U) << 31);
 	return 1;
 }
 

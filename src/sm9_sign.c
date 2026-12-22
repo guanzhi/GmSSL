@@ -203,7 +203,7 @@ int sm9_verify_finish(SM9_SIGN_CTX *ctx, const uint8_t *sig, size_t siglen,
 	int ret;
 	SM9_SIGNATURE signature;
 
-	if (!ctx || !sig | !siglen || !mpk || !id || !idlen) {
+	if (!ctx || !sig || !siglen || !mpk || !id || !idlen) {
 		error_print();
 		return -1;
 	}
