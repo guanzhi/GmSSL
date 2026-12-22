@@ -1029,6 +1029,79 @@ static int test_sm2_z256_point_from_hash(void)
 }
 
 
+static int test_sm2_z256_point_from_octets(void)
+{
+	struct {
+		char *label;
+		char *octets;
+		int ret;
+	} tests[] = {
+		{
+		"G",
+		"04"
+		"32c4ae2c1f1981195f9904466a39c9948fe30bbff2660be1715a4589334c74c7"
+		"bc3736a2f4f6779c59bdcee36b692153d0a9877cc62a474002df32e52139f0a0",
+		1,
+		},
+		{
+		"x = 0, y = 0",
+		"04"
+		"0000000000000000000000000000000000000000000000000000000000000000"
+		"0000000000000000000000000000000000000000000000000000000000000000",
+		-1,
+		},
+		{
+		"x = p",
+		"04"
+		"fffffffeffffffffffffffffffffffffffffffff00000000ffffffffffffffff"
+		"5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+		-1,
+		},
+		{
+		"x = x(G), y = p",
+		"04"
+		"32c4ae2c1f1981195f9904466a39c9948fe30bbff2660be1715a4589334c74c7"
+		"fffffffeffffffffffffffffffffffffffffffff00000000ffffffffffffffff",
+		-1,
+		},
+		{
+		"x = x(G), y = y(G) + 1",
+		"04"
+		"32c4ae2c1f1981195f9904466a39c9948fe30bbff2660be1715a4589334c74c7"
+		"bc3736a2f4f6779c59bdcee36b692153d0a9877cc62a474002df32e52139f0a1",
+		-1,
+		},
+	};
+
+	SM2_Z256_POINT P;
+	uint8_t octets[65];
+	size_t i, len;
+
+	for (i = 0; i < sizeof(tests)/sizeof(tests[0]); i++) {
+		if (hex_to_bytes(tests[i].octets, strlen(tests[i].octets), octets, &len) != 1
+			|| len != sizeof(octets)) {
+			error_print();
+			return -1;
+		}
+
+		// x = p used to be accepted when P was zeroed
+		memset(&P, 0, sizeof(P));
+		if (sm2_z256_point_from_octets(&P, octets, len) != tests[i].ret) {
+			fprintf(stderr, "%s\n", tests[i].label);
+			error_print();
+			return -1;
+		}
+		if (tests[i].ret == 1 && sm2_z256_point_equ_hex(&P, tests[i].octets + 2) != 1) {
+			fprintf(stderr, "%s\n", tests[i].label);
+			error_print();
+			return -1;
+		}
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
 int main(void)
 {
 	if (test_sm2_z256_rshift() != 1) goto err;
@@ -1048,6 +1121,7 @@ int main(void)
 	if (test_sm2_z256_point_from_hash() != 1) goto err;
 	if (test_sm2_z256_point_from_x_bytes() != 1) goto err;
 	if (test_sm2_z256_point_to_compressed_octets() != 1) goto err;
+	if (test_sm2_z256_point_from_octets() != 1) goto err;
 
 
 	if (test_sm2_z256_point_dbl_infinity() != 1) goto err;
