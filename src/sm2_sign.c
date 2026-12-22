@@ -192,12 +192,25 @@ int sm2_fast_sign(const sm2_z256_t fast_private, SM2_SIGN_PRE_COMP *pre_comp,
 
 	// r = e + x1 (mod n)
 	sm2_z256_modn_add(r, e, pre_comp->x1_modn);
+	if (sm2_z256_is_zero(r)) {
+		return 0;
+	}
 
 	// s = (k + r) * d' - r
 	sm2_z256_modn_add(s, pre_comp->k, r);
+	// check r + k != n
+	if (sm2_z256_is_zero(s)) {
+		gmssl_secure_clear(s, sizeof(s));
+		return 0;
+	}
 	sm2_z256_modn_to_mont(s, s);
 	sm2_z256_modn_mont_mul(s, s, fast_private); // mont(s) * d = s * R^-1 * d * R = s * d
 	sm2_z256_modn_sub(s, s, r);
+	// check s != 0
+	if (sm2_z256_is_zero(s)) {
+		gmssl_secure_clear(s, sizeof(s));
+		return 0;
+	}
 
 	sm2_z256_to_bytes(r, sig->r);
 	sm2_z256_to_bytes(s, sig->s);
@@ -565,6 +578,7 @@ int sm2_sign_finish(SM2_SIGN_CTX *ctx, uint8_t *sig, size_t *siglen)
 {
 	uint8_t dgst[SM3_DIGEST_SIZE];
 	SM2_SIGNATURE signature;
+	int ret;
 
 	if (!ctx || !sig || !siglen) {
 		error_print();
@@ -573,20 +587,24 @@ int sm2_sign_finish(SM2_SIGN_CTX *ctx, uint8_t *sig, size_t *siglen)
 
 	sm3_finish(&ctx->sm3_ctx, dgst);
 
-	if (ctx->num_pre_comp == 0) {
-		if (sm2_fast_sign_pre_compute(ctx->pre_comp) != 1) {
+	// if k is rejected, retry with the next one
+	do {
+		if (ctx->num_pre_comp == 0) {
+			if (sm2_fast_sign_pre_compute(ctx->pre_comp) != 1) {
+				error_print();
+				return -1;
+			}
+			ctx->num_pre_comp = SM2_SIGN_PRE_COMP_COUNT;
+		}
+
+		ctx->num_pre_comp--;
+		ret = sm2_fast_sign(ctx->fast_sign_private, &ctx->pre_comp[ctx->num_pre_comp],
+			dgst, &signature);
+		if (ret < 0) {
 			error_print();
 			return -1;
 		}
-		ctx->num_pre_comp = SM2_SIGN_PRE_COMP_COUNT;
-	}
-
-	ctx->num_pre_comp--;
-	if (sm2_fast_sign(ctx->fast_sign_private, &ctx->pre_comp[ctx->num_pre_comp],
-		dgst, &signature) != 1) {
-		error_print();
-		return -1;
-	}
+	} while (ret == 0);
 
 	*siglen = 0;
 	if (sm2_signature_to_der(&signature, &sig, siglen) != 1) {
