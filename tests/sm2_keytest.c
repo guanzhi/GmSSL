@@ -65,6 +65,108 @@ static int test_sm2_private_key(void)
 	return 1;
 }
 
+static const uint8_t oid_test_ec_public_key[] = {
+	0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01 };
+// 1.2.156.10197.1.301
+static const uint8_t oid_test_sm2_curve[] = {
+	0x06, 0x08, 0x2a, 0x81, 0x1c, 0xcf, 0x55, 0x01, 0x82, 0x2d };
+// 1.2.156.10197.1.301 with the subidentifier 1 encoded as 80 01
+static const uint8_t oid_test_sm2_curve_non_minimal[] = {
+	0x06, 0x09, 0x2a, 0x81, 0x1c, 0xcf, 0x55, 0x80, 0x01, 0x82, 0x2d };
+
+// SubjectPublicKeyInfo with the given curve OID and uncompressed point
+static size_t oid_test_spki(uint8_t *buf, const uint8_t *curve_oid, size_t curve_oid_len,
+	const uint8_t point[65])
+{
+	size_t algor_len = sizeof(oid_test_ec_public_key) + curve_oid_len;
+	size_t i = 0;
+
+	buf[i++] = 0x30;
+	buf[i++] = (uint8_t)(2 + algor_len + 2 + 66);
+	buf[i++] = 0x30;
+	buf[i++] = (uint8_t)algor_len;
+	memcpy(buf + i, oid_test_ec_public_key, sizeof(oid_test_ec_public_key));
+	i += sizeof(oid_test_ec_public_key);
+	memcpy(buf + i, curve_oid, curve_oid_len);
+	i += curve_oid_len;
+	buf[i++] = 0x03;
+	buf[i++] = 66;
+	buf[i++] = 0x00;
+	memcpy(buf + i, point, 65);
+	return i + 65;
+}
+
+// ECPrivateKey with private key 1 and the given parameters, without the public key
+static size_t sm2_test_ec_private_key(uint8_t *buf, const uint8_t *curve_oid, size_t curve_oid_len)
+{
+	size_t i = 0;
+
+	buf[i++] = 0x30;
+	buf[i++] = (uint8_t)(3 + 34 + 2 + curve_oid_len);
+	buf[i++] = 0x02;
+	buf[i++] = 1;
+	buf[i++] = 1;
+	buf[i++] = 0x04;
+	buf[i++] = 32;
+	memset(buf + i, 0, 31);
+	buf[i + 31] = 1;
+	i += 32;
+	buf[i++] = 0xa0;
+	buf[i++] = (uint8_t)curve_oid_len;
+	memcpy(buf + i, curve_oid, curve_oid_len);
+	return i + curve_oid_len;
+}
+
+// The curve OID in SubjectPublicKeyInfo and in the ECPrivateKey parameters must use the
+// fewest possible octets for each subidentifier
+static int test_sm2_key_curve_oid_non_minimal(void)
+{
+	SM2_Z256_POINT G;
+	uint8_t point[65];
+	uint8_t buf[128];
+	const uint8_t *cp;
+	size_t len;
+	SM2_KEY sm2_key;
+
+	sm2_z256_point_mul_generator(&G, sm2_z256_one());
+	sm2_z256_point_to_uncompressed_octets(&G, point);
+
+	len = oid_test_spki(buf, oid_test_sm2_curve_non_minimal, sizeof(oid_test_sm2_curve_non_minimal),
+		point);
+	cp = buf;
+	if (sm2_public_key_info_from_der(&sm2_key, &cp, &len) != -1) {
+		error_print();
+		return -1;
+	}
+	len = oid_test_spki(buf, oid_test_sm2_curve, sizeof(oid_test_sm2_curve), point);
+	cp = buf;
+	if (sm2_public_key_info_from_der(&sm2_key, &cp, &len) != 1
+		|| asn1_length_is_zero(len) != 1
+		|| sm2_z256_point_equ(&sm2_key.public_key, &G) != 1) {
+		error_print();
+		return -1;
+	}
+
+	len = sm2_test_ec_private_key(buf, oid_test_sm2_curve_non_minimal,
+		sizeof(oid_test_sm2_curve_non_minimal));
+	cp = buf;
+	if (sm2_private_key_from_der(&sm2_key, &cp, &len) != -1) {
+		error_print();
+		return -1;
+	}
+	len = sm2_test_ec_private_key(buf, oid_test_sm2_curve, sizeof(oid_test_sm2_curve));
+	cp = buf;
+	if (sm2_private_key_from_der(&sm2_key, &cp, &len) != 1
+		|| asn1_length_is_zero(len) != 1
+		|| sm2_z256_point_equ(&sm2_key.public_key, &G) != 1) {
+		error_print();
+		return -1;
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
 static int test_sm2_private_key_info(void)
 {
 	uint8_t buf[512];
@@ -273,6 +375,7 @@ static int test_sm2_key_set_public_key(void)
 int main(void)
 {
 	if (test_sm2_private_key() != 1) goto err;
+	if (test_sm2_key_curve_oid_non_minimal() != 1) goto err;
 	if (test_sm2_private_key_info() != 1) goto err;
 	if (test_sm2_enced_private_key_info() != 1) goto err;
 	if (test_sm2_invalid_public_key() != 1) goto err;
