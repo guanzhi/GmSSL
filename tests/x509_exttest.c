@@ -232,6 +232,114 @@ uint8_t general_names[202] = {
 	0x30,0x2e,0x30,0x2e,0x31,0x88,0x03,0x54,0x06,0x08,
 };
 
+// The longest OID the encoder accepts: ASN1_OID_MAX_NODES nodes starting with 1.2,
+// every other subidentifier takes 5 octets
+static int test_x509_general_names_add_registered_id_max_len(void)
+{
+	uint32_t nodes[ASN1_OID_MAX_NODES];
+	uint32_t decoded[ASN1_OID_MAX_NODES];
+	size_t decoded_cnt;
+	uint8_t gns[256];
+	size_t gnslen = 0;
+	const uint8_t *d;
+	size_t dlen;
+	size_t i;
+
+	nodes[0] = 1;
+	nodes[1] = 2;
+	for (i = 2; i < ASN1_OID_MAX_NODES; i++) {
+		nodes[i] = UINT32_MAX;
+	}
+
+	if (x509_general_names_add_registered_id(gns, &gnslen, sizeof(gns),
+			nodes, ASN1_OID_MAX_NODES) != 1
+		|| x509_general_names_get_first(gns, gnslen, NULL, X509_gn_registered_id, &d, &dlen) != 1
+		|| dlen != ASN1_OID_MAX_OCTETS
+		|| asn1_object_identifier_from_octets(decoded, &decoded_cnt, d, dlen) != 1
+		|| asn1_object_identifier_equ(decoded, decoded_cnt, nodes, ASN1_OID_MAX_NODES) != 1) {
+		error_print();
+		return -1;
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
+// x509_general_names_add_other_name encodes the OtherName in a 256-byte stack buffer, a longer
+// encoding is rejected without changing gns instead of overflowing the buffer
+static int test_x509_general_names_add_long_other_name(void)
+{
+	const uint32_t oid[] = { 1,3,5 };
+	uint8_t value[300];
+	uint8_t gns[512] = { 0x82, 1, 'a' };
+	uint8_t saved[sizeof(gns)];
+	size_t gnslen = 3;
+	const uint8_t *d;
+	size_t dlen;
+
+	memset(value, 0x5a, sizeof(value));
+	memcpy(saved, gns, sizeof(gns));
+	if (x509_general_names_add_other_name(gns, &gnslen, sizeof(gns),
+			oid, cnt(oid), value, sizeof(value)) != -1
+		|| gnslen != 3 || memcmp(gns, saved, sizeof(gns)) != 0) {
+		error_print();
+		return -1;
+	}
+	// OID 06 02 2b 05 and [0] a0 81 c8 with 200 octets: a0 81 cf and 207 octets as a
+	// GeneralName. One octet less space is rejected, gns is not changed
+	if (x509_general_names_add_other_name(gns, &gnslen, 3 + 3 + 207 - 1,
+			oid, cnt(oid), value, 200) != -1
+		|| gnslen != 3 || memcmp(gns, saved, sizeof(gns)) != 0
+		|| x509_general_names_add_other_name(gns, &gnslen, sizeof(gns),
+			oid, cnt(oid), value, 200) != 1
+		|| gnslen != 3 + 3 + 207
+		|| x509_general_names_get_first(gns, gnslen, NULL, X509_gn_other_name, &d, &dlen) != 1
+		|| dlen != 207) {
+		error_print();
+		return -1;
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
+// x509_general_names_add_edi_party_name encodes the EDIPartyName in a 256-byte stack buffer,
+// a longer encoding is rejected without changing gns instead of overflowing the buffer
+static int test_x509_general_names_add_long_edi_party_name(void)
+{
+	uint8_t party_name[300];
+	uint8_t gns[512] = { 0x82, 1, 'a' };
+	uint8_t saved[sizeof(gns)];
+	size_t gnslen = 3;
+	const uint8_t *d;
+	size_t dlen;
+
+	memset(party_name, 'A', sizeof(party_name));
+	memcpy(saved, gns, sizeof(gns));
+	if (x509_general_names_add_edi_party_name(gns, &gnslen, sizeof(gns),
+			-1, NULL, 0, ASN1_TAG_PrintableString, party_name, sizeof(party_name)) != -1
+		|| gnslen != 3 || memcmp(gns, saved, sizeof(gns)) != 0) {
+		error_print();
+		return -1;
+	}
+	// [1] a1 81 cb holds 13 81 c8 with 200 octets: a5 81 ce and 206 octets as a
+	// GeneralName. One octet less space is rejected, gns is not changed
+	if (x509_general_names_add_edi_party_name(gns, &gnslen, 3 + 3 + 206 - 1,
+			-1, NULL, 0, ASN1_TAG_PrintableString, party_name, 200) != -1
+		|| gnslen != 3 || memcmp(gns, saved, sizeof(gns)) != 0
+		|| x509_general_names_add_edi_party_name(gns, &gnslen, sizeof(gns),
+			-1, NULL, 0, ASN1_TAG_PrintableString, party_name, 200) != 1
+		|| gnslen != 3 + 3 + 206
+		|| x509_general_names_get_first(gns, gnslen, NULL, X509_gn_edi_party_name, &d, &dlen) != 1
+		|| dlen != 206) {
+		error_print();
+		return -1;
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
 static int test_x509_authority_key_identifier(void)
 {
 	uint8_t buf[512];
@@ -922,6 +1030,9 @@ int main(int argc, char **argv)
 	if (test_x509_other_name() != 1) goto err;
 	if (test_x509_edi_party_name() != 1) goto err;
 	if (test_x509_general_name() != 1) goto err;
+	if (test_x509_general_names_add_registered_id_max_len() != 1) goto err;
+	if (test_x509_general_names_add_long_other_name() != 1) goto err;
+	if (test_x509_general_names_add_long_edi_party_name() != 1) goto err;
 	if (test_x509_authority_key_identifier() != 1) goto err;
 	if (test_x509_key_usage() != 1) goto err;
 	if (test_x509_notice_reference() != 1) goto err;
