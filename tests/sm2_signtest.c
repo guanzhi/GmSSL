@@ -142,6 +142,128 @@ static int test_sm2_fast_sign(void)
 	return 1;
 }
 
+// sm2_fast_sign returns 0 when r = 0, r + k = n or s = 0
+static int test_sm2_fast_sign_rejected_k(void)
+{
+	SM2_KEY key;
+	sm2_z256_t d;
+	SM2_SIGN_PRE_COMP pre_comp;
+	SM2_SIGNATURE sig, saved;
+	SM2_Z256_POINT K;
+	sm2_z256_t fast_private;
+	sm2_z256_t d_inv;
+	sm2_z256_t e;
+	uint8_t dgst[32];
+	int i;
+
+	sm2_z256_from_hex(d, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdea");
+	if (sm2_key_set_private_key(&key, d) != 1
+		|| sm2_fast_sign_compute_key(&key, fast_private) != 1) {
+		error_print();
+		return -1;
+	}
+	sm2_z256_from_hex(pre_comp.k,
+		"5555555555555555555555555555555555555555555555555555555555555555");
+	sm2_z256_point_mul_generator(&K, pre_comp.k);
+	sm2_z256_point_get_xy(&K, pre_comp.x1_modn, NULL);
+	if (sm2_z256_cmp(pre_comp.x1_modn, sm2_z256_order()) >= 0) {
+		sm2_z256_sub(pre_comp.x1_modn, pre_comp.x1_modn, sm2_z256_order());
+	}
+	sm2_z256_modn_inv(d_inv, key.private_key);
+
+	for (i = 0; i < 3; i++) {
+		// r = e + x1 is 0, n - k and k / d in turn
+		sm2_z256_set_zero(e);
+		if (i == 1) {
+			sm2_z256_modn_neg(e, pre_comp.k);
+		} else if (i == 2) {
+			sm2_z256_modn_mul(e, pre_comp.k, d_inv);
+		}
+		sm2_z256_modn_sub(e, e, pre_comp.x1_modn);
+		sm2_z256_to_bytes(e, dgst);
+
+		memset(&sig, 0x5a, sizeof(sig));
+		saved = sig;
+		if (sm2_fast_sign(fast_private, &pre_comp, dgst, &sig) != 0
+			|| memcmp(&sig, &saved, sizeof(sig)) != 0) {
+			error_print();
+			return -1;
+		}
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
+// Check rejected and successful entries in one batch, then force a refill.
+static int test_sm2_sign_finish_retry(void)
+{
+	SM2_KEY key;
+	sm2_z256_t d;
+	SM2_SIGN_CTX sign_ctx;
+	SM2_VERIFY_CTX verify_ctx;
+	SM3_CTX sm3_ctx;
+	uint8_t msg[] = "fast sign retry";
+	uint8_t z[32];
+	uint8_t dgst[32];
+	uint8_t sig[SM2_MAX_SIGNATURE_SIZE];
+	size_t siglen;
+	sm2_z256_t e, d_inv;
+	SM2_SIGN_PRE_COMP *tail = &sign_ctx.pre_comp[SM2_SIGN_PRE_COMP_COUNT - 4];
+	unsigned int i;
+
+	sm2_z256_from_hex(d, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdea");
+	if (sm2_key_set_private_key(&key, d) != 1
+		|| sm2_sign_init(&sign_ctx, &key, SM2_DEFAULT_ID, SM2_DEFAULT_ID_LENGTH) != 1
+		|| sm2_compute_z(z, &key.public_key, SM2_DEFAULT_ID, SM2_DEFAULT_ID_LENGTH) != 1) {
+		error_print();
+		return -1;
+	}
+	sm3_init(&sm3_ctx);
+	sm3_update(&sm3_ctx, z, sizeof(z));
+	sm3_update(&sm3_ctx, msg, sizeof(msg) - 1);
+	sm3_finish(&sm3_ctx, dgst);
+	sm2_z256_from_bytes(e, dgst);
+	if (sm2_z256_cmp(e, sm2_z256_order()) >= 0) {
+		sm2_z256_sub(e, e, sm2_z256_order());
+	}
+	// Entries are used in reverse order. Force r = 0, r + k = n, then s = 0.
+	sm2_z256_modn_neg(tail[3].x1_modn, e);
+	sm2_z256_modn_neg(tail[2].x1_modn, tail[2].k);
+	sm2_z256_modn_sub(tail[2].x1_modn, tail[2].x1_modn, e);
+	sm2_z256_modn_inv(d_inv, key.private_key);
+	sm2_z256_modn_mul(tail[1].x1_modn, tail[1].k, d_inv);
+	sm2_z256_modn_sub(tail[1].x1_modn, tail[1].x1_modn, e);
+
+	if (sm2_sign_update(&sign_ctx, msg, sizeof(msg) - 1) != 1
+		|| sm2_sign_finish(&sign_ctx, sig, &siglen) != 1
+		|| sign_ctx.num_pre_comp != SM2_SIGN_PRE_COMP_COUNT - 4) {
+		error_print();
+		return -1;
+	}
+	if (sm2_verify_init(&verify_ctx, &key, SM2_DEFAULT_ID, SM2_DEFAULT_ID_LENGTH) != 1
+		|| sm2_verify_update(&verify_ctx, msg, sizeof(msg) - 1) != 1
+		|| sm2_verify_finish(&verify_ctx, sig, siglen) != 1) {
+		error_print();
+		return -1;
+	}
+
+	for (i = 0; i < sign_ctx.num_pre_comp; i++) {
+		sm2_z256_modn_neg(sign_ctx.pre_comp[i].x1_modn, e);
+	}
+	if (sm2_sign_reset(&sign_ctx) != 1
+		|| sm2_sign_update(&sign_ctx, msg, sizeof(msg) - 1) != 1
+		|| sm2_sign_finish(&sign_ctx, sig, &siglen) != 1
+		|| sign_ctx.num_pre_comp != SM2_SIGN_PRE_COMP_COUNT - 1
+		|| sm2_verify(&key, dgst, sig, siglen) != 1) {
+		error_print();
+		return -1;
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
 static int test_sm2_sign(void)
 {
 	SM2_KEY sm2_key;
@@ -397,6 +519,8 @@ int main(void)
 	if (test_sm2_signature() != 1) goto err;
 	if (test_sm2_do_sign() != 1) goto err;
 	if (test_sm2_fast_sign() != 1) goto err;
+	if (test_sm2_fast_sign_rejected_k() != 1) goto err;
+	if (test_sm2_sign_finish_retry() != 1) goto err;
 	if (test_sm2_sign() != 1) goto err;
 	if (test_sm2_sign_ctx() != 1) goto err;
 	if (test_sm2_sign_reset() != 1) goto err;

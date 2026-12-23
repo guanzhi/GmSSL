@@ -141,6 +141,7 @@ typedef struct {
 #define SM2_SIGN_PRE_COMP_COUNT 32
 
 int sm2_fast_sign_pre_compute(SM2_SIGN_PRE_COMP pre_comp[32]);
+// return 0 if k is rejected (r = 0, r + k = n or s = 0), the caller should retry with another pre_comp
 int sm2_fast_sign(const sm2_z256_t fast_private, SM2_SIGN_PRE_COMP *pre_comp,
 	const uint8_t dgst[32], SM2_SIGNATURE *sig);
 int sm2_fast_verify(const SM2_Z256_POINT point_table[16],
