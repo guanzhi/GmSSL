@@ -1661,32 +1661,24 @@ extern const uint64_t sm2_z256_pre_comp[37][64 * 4 * 2];
 static SM2_Z256_AFFINE_POINT (*g_pre_comp)[64] = (SM2_Z256_AFFINE_POINT (*)[64])sm2_z256_pre_comp;
 
 // FIXME: remove if/else
+// Add the windows from the lowest to the highest. The accumulator is then always smaller than the
+// next multiple of G to add, so sm2_z256_point_add_affine never gets two equal points.
 void sm2_z256_point_mul_generator(SM2_Z256_POINT *R, const sm2_z256_t k)
 {
 	size_t window_size = 7;
-	int R_infinity = 1;
 	int n = (256 + window_size - 1)/window_size;
 	int i;
 
-	for (i = n - 1; i >= 0; i--) {
+	sm2_z256_point_set_infinity(R);
+
+	for (i = 0; i < n; i++) {
 		int booth = sm2_z256_get_booth(k, window_size, i);
 
-		if (R_infinity) {
-			if (booth != 0) {
-				sm2_z256_point_copy_affine(R, &g_pre_comp[i][booth - 1]);
-				R_infinity = 0;
-			}
-		} else {
-			if (booth > 0) {
-				sm2_z256_point_add_affine(R, R, &g_pre_comp[i][booth - 1]);
-			} else if (booth < 0) {
-				sm2_z256_point_sub_affine(R, R, &g_pre_comp[i][-booth - 1]);
-			}
+		if (booth > 0) {
+			sm2_z256_point_add_affine(R, R, &g_pre_comp[i][booth - 1]);
+		} else if (booth < 0) {
+			sm2_z256_point_sub_affine(R, R, &g_pre_comp[i][-booth - 1]);
 		}
-	}
-
-	if (R_infinity) {
-		sm2_z256_point_set_infinity(R);
 	}
 }
 
