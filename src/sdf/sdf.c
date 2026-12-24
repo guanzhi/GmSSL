@@ -870,7 +870,10 @@ int sdf_sign_init(SDF_SIGN_CTX *ctx, const SDF_PRIVATE_KEY *key, const char *id,
 			error_print();
 			return -1;
 		}
-		sm2_compute_z(z, &z256_point, id, idlen);
+		if (sm2_compute_z(z, &z256_point, id, idlen) != 1) {
+			error_print();
+			return -1;
+		}
 		sm3_update(&ctx->sm3_ctx, z, sizeof(z));
 	}
 	ctx->saved_sm3_ctx = ctx->sm3_ctx;

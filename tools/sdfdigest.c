@@ -208,12 +208,18 @@ bad:
 		}
 
 		if (id_hex) {
-			sm2_compute_z(z, &sm2_key.public_key, (char *)id_bin, id_bin_len);
+			if (sm2_compute_z(z, &sm2_key.public_key, (char *)id_bin, id_bin_len) != 1) {
+				fprintf(stderr, "gmssl %s: compute Z failed\n", prog);
+				goto end;
+			}
 		} else {
 			if (!id) {
 				id = SM2_DEFAULT_ID;
 			}
-			sm2_compute_z(z, &sm2_key.public_key, id, strlen(id));
+			if (sm2_compute_z(z, &sm2_key.public_key, id, strlen(id)) != 1) {
+				fprintf(stderr, "gmssl %s: compute Z failed\n", prog);
+				goto end;
+			}
 		}
 
 		if (sdf_digest_update(&ctx, z, sizeof(z)) != 1) {
