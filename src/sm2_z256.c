@@ -444,7 +444,12 @@ void sm2_z256_modp_tri(sm2_z256_t r, const sm2_z256_t a)
 
 void sm2_z256_modp_neg(sm2_z256_t r, const sm2_z256_t a)
 {
+	static const sm2_z256_t zero = {0};
+	uint64_t is_zero = sm2_z256_is_zero(a);
+
+	// Preserve the affine infinity sentinel (0, 0), including when r == a.
 	(void)sm2_z256_sub(r, SM2_Z256_P, a);
+	sm2_z256_copy_conditional(r, zero, is_zero);
 }
 
 void sm2_z256_modp_haf(sm2_z256_t r, const sm2_z256_t a)
