@@ -15,6 +15,7 @@
 #include <gmssl/x509_alg.h>
 #include <gmssl/x509_ext.h>
 #include <gmssl/x509.h>
+#include <gmssl/x509_crl.h>
 #include <gmssl/rand.h>
 #include <gmssl/error.h>
 
@@ -369,10 +370,92 @@ static int test_x509_cert_is_signed_by_root_ca_cert(void)
 	return 1;
 }
 
+#ifdef ENABLE_SPHINCS
+static int test_x509_signed_verify_sphincs(void)
+{
+	X509_KEY key;
+	uint8_t name[256];
+	size_t name_len;
+	uint8_t serial[20] = { 0x01, 0x00 };
+	time_t not_before, not_after;
+	uint8_t cert[10240];
+	size_t certlen = 0;
+	uint8_t crl[10240];
+	size_t crllen = 0;
+	uint8_t *p;
+
+	time(&not_before);
+	x509_validity_add_days(&not_after, not_before, 365);
+
+	if (set_x509_name_cn(name, &name_len, sizeof(name), "SPHINCS+ Root CA") != 1
+		|| x509_key_generate(&key, OID_sphincs_hashsig, NULL, 0) != 1) {
+		error_print();
+		return -1;
+	}
+
+	p = cert;
+	if (x509_cert_sign_to_der(
+		X509_version_v3,
+		serial, sizeof(serial),
+		OID_sphincs_hashsig,
+		name, name_len,
+		not_before, not_after,
+		name, name_len,
+		&key,
+		NULL, 0,
+		NULL, 0,
+		NULL, 0,
+		&key, NULL, 0,
+		&p, &certlen) != 1) {
+		error_print();
+		return -1;
+	}
+	if (x509_cert_verify_by_ca_cert(cert, certlen, cert, certlen, NULL, 0) != 1
+		|| x509_cert_is_signed_by_root_ca_cert(cert, certlen, cert, certlen, NULL, 0) != 1) {
+		error_print();
+		return -1;
+	}
+
+	p = crl;
+	if (x509_crl_sign_to_der(
+		X509_version_v2,
+		OID_sphincs_hashsig,
+		name, name_len,
+		not_before, not_after,
+		NULL, 0,
+		NULL, 0,
+		&key, NULL, 0,
+		&p, &crllen) != 1) {
+		error_print();
+		return -1;
+	}
+	if (x509_crl_verify_by_ca_cert(crl, crllen, cert, certlen, NULL, 0) != 1) {
+		error_print();
+		return -1;
+	}
+
+	// signature is the last field of Certificate and CertificateList
+	cert[certlen - 1] ^= 0x01;
+	crl[crllen - 1] ^= 0x01;
+	if (x509_cert_verify_by_ca_cert(cert, certlen, cert, certlen, NULL, 0) == 1
+		|| x509_cert_is_signed_by_root_ca_cert(cert, certlen, cert, certlen, NULL, 0) != 0
+		|| x509_crl_verify_by_ca_cert(crl, crllen, cert, certlen, NULL, 0) == 1) {
+		error_print();
+		return -1;
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+#endif
+
 int main(void)
 {
 	if (test_x509_cert_check_subject() != 1) goto err;
 	if (test_x509_cert_is_signed_by_root_ca_cert() != 1) goto err;
+#ifdef ENABLE_SPHINCS
+	if (test_x509_signed_verify_sphincs() != 1) goto err;
+#endif
 
 	printf("%s all tests passed\n", __FILE__);
 	return 0;

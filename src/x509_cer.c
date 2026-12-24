@@ -1255,8 +1255,7 @@ int x509_signed_verify(const uint8_t *a, size_t alen,
 		sign_argslen = signer_id_len;
 	}
 	if (x509_verify_init(&verify_ctx, key, sig_alg, sign_args, sign_argslen, sig, siglen) != 1
-		|| x509_verify_update(&verify_ctx, tbs, tbslen) != 1
-		|| x509_verify_finish(&verify_ctx) != 1) {
+		|| x509_verify(&verify_ctx, tbs, tbslen) != 1) {
 		error_print();
 		return -1;
 	}
