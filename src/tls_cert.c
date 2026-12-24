@@ -476,6 +476,11 @@ int tls_authorities_issued_certificate(const uint8_t *ca_names, size_t ca_names_
 
 	//x509_name_print(stderr, 0, 0, "issuer", issuer, issuer_len);
 
+	// RFC 5246 7.4.4: with an empty certificate_authorities list, any certificate may be sent
+	if (!ca_names_len) {
+		return 1;
+	}
+
 	while (ca_names_len) {
 		const uint8_t *p;
 		size_t len;
