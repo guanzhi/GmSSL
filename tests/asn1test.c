@@ -980,12 +980,128 @@ static int test_asn1_from_der_null_args(void)
 	return 1;
 }
 
+// X.690 8.19.4: the first subidentifier is 40 * X + Y for the first two nodes X.Y, encoded in
+// base 128 with the fewest possible octets like the other subidentifiers
+static int test_asn1_object_identifier_first_subidentifier(void)
+{
+	uint8_t non_minimal[] = { 0x80, 0x2a };
+	uint8_t joint_iso_itu[] = { 0x88, 0x37, 0x03 };
+	uint8_t iso_member_body[] = { 0x2a };
+	uint32_t nodes_2_999_3[] = { 2, 999, 3 };
+	uint32_t nodes_1_40[] = { 1, 40 };
+	uint32_t nodes_3_1[] = { 3, 1 };
+	uint32_t nodes[ASN1_OID_MAX_NODES];
+	size_t nodes_cnt;
+	uint8_t octets[ASN1_OID_MAX_OCTETS];
+	size_t octets_len;
+
+	// 80 2A is a non-minimal encoding of 1.2
+	if (asn1_object_identifier_from_octets(nodes, &nodes_cnt,
+		non_minimal, sizeof(non_minimal)) != -1) {
+		error_print();
+		return -1;
+	}
+
+	if (asn1_object_identifier_from_octets(nodes, &nodes_cnt,
+		iso_member_body, sizeof(iso_member_body)) != 1
+		|| nodes_cnt != 2 || nodes[0] != 1 || nodes[1] != 2) {
+		error_print();
+		return -1;
+	}
+
+	// 88 37 is 1079 = 40 * 2 + 999
+	if (asn1_object_identifier_from_octets(nodes, &nodes_cnt,
+		joint_iso_itu, sizeof(joint_iso_itu)) != 1
+		|| asn1_object_identifier_equ(nodes, nodes_cnt, nodes_2_999_3, 3) != 1) {
+		error_print();
+		return -1;
+	}
+	if (asn1_object_identifier_to_octets(nodes_2_999_3, 3, octets, &octets_len) != 1
+		|| octets_len != sizeof(joint_iso_itu)
+		|| memcmp(octets, joint_iso_itu, sizeof(joint_iso_itu)) != 0) {
+		error_print();
+		return -1;
+	}
+
+	// the first node is at most 2, and the second node is less than 40 unless the first is 2
+	if (asn1_object_identifier_to_octets(nodes_1_40, 2, octets, &octets_len) != -1
+		|| asn1_object_identifier_to_octets(nodes_3_1, 2, octets, &octets_len) != -1) {
+		error_print();
+		return -1;
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
+static int test_asn1_oid_octet_limits(void)
+{
+	uint32_t nodes[ASN1_OID_MAX_NODES] = { 1, 2 };
+	uint32_t decoded[ASN1_OID_MAX_NODES];
+	// room past ASN1_OID_MAX_OCTETS to detect writes beyond it
+	uint8_t octets[ASN1_OID_MAX_OCTETS + 4];
+	uint8_t saved[sizeof(octets)];
+	uint8_t longest[ASN1_OID_MAX_OCTETS + 4] = { 0x8f, 0xff, 0xff, 0xff, 0x7f };
+	uint8_t truncated[] = { 0x2a, 0x81 };
+	uint8_t overflow[] = { 0x90, 0x80, 0x80, 0x80, 0x00 };
+	uint8_t zero[] = { 0x00, 0x00 };
+	size_t len, count, i;
+
+	for (i = 2; i < ASN1_OID_MAX_NODES; i++) {
+		nodes[i] = UINT32_MAX;
+	}
+	// 1.2 and 30 nodes of five octets each: 151 octets, the most the encoder writes
+	memset(octets, 0x5a, sizeof(octets));
+	if (asn1_object_identifier_to_octets(nodes, ASN1_OID_MAX_NODES, octets, &len) != 1
+		|| len != ASN1_OID_MAX_OCTETS || octets[ASN1_OID_MAX_OCTETS] != 0x5a) {
+		error_print();
+		return -1;
+	}
+	// with a five-octet first subidentifier the encoding has 155 octets and is rejected
+	// before anything is written
+	memcpy(longest + 5, octets + 1, ASN1_OID_MAX_OCTETS - 1);
+	memcpy(saved, octets, sizeof(saved));
+	nodes[0] = 2;
+	nodes[1] = UINT32_MAX - 80;
+	if (asn1_object_identifier_to_octets(nodes, ASN1_OID_MAX_NODES, octets, &len) != -1
+		|| asn1_object_identifier_to_octets(nodes, ASN1_OID_MAX_NODES, NULL, &len) != -1
+		|| memcmp(octets, saved, sizeof(octets)) != 0) {
+		error_print();
+		return -1;
+	}
+	// 40 * 2 + nodes[1] must fit in 32 bits
+	nodes[1] = UINT32_MAX - 79;
+	if (asn1_object_identifier_to_octets(nodes, 2, octets, &len) != -1) {
+		error_print();
+		return -1;
+	}
+	// such an encoding is still decoded
+	nodes[1] = UINT32_MAX - 80;
+	if (asn1_object_identifier_from_octets(decoded, &count, longest, ASN1_OID_MAX_OCTETS + 4) != 1
+		|| asn1_object_identifier_equ(nodes, ASN1_OID_MAX_NODES, decoded, count) != 1) {
+		error_print();
+		return -1;
+	}
+	if (asn1_object_identifier_from_octets(decoded, &count, truncated, sizeof(truncated)) != -1
+		|| asn1_object_identifier_from_octets(decoded, &count, overflow, sizeof(overflow)) != -1
+		|| asn1_object_identifier_from_octets(decoded, &count, zero, sizeof(zero)) != 1
+		|| count != 3 || decoded[0] || decoded[1] || decoded[2]) {
+		error_print();
+		return -1;
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
 int main(void)
 {
+	if (test_asn1_oid_octet_limits() != 1) goto err;
 	if (test_asn1_tag() != 1) goto err;
 	if (test_asn1_utf8_string() != 1) goto err;
 	if (test_asn1_string_code_point_from_bytes() != 1) goto err;
 	if (test_asn1_object_identifier_max_nodes() != 1) goto err;
+	if (test_asn1_object_identifier_first_subidentifier() != 1) goto err;
 /*
 	if (test_asn1_length() != 1) goto err;
 	if (test_asn1_length_from_ber() != 1) goto err;

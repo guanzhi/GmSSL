@@ -992,6 +992,11 @@ static int asn1_oid_node_from_base128(uint32_t *a, const uint8_t **in, size_t *i
 		error_print();
 		return -1;
 	}
+	// X.690 8.19.2: the fewest possible octets, a leading 0x80 adds nothing
+	if (buf[0] == 0x80) {
+		error_print();
+		return -1;
+	}
 
 	*a = 0;
 	for (i = 0; i < n; i++) {
@@ -1003,6 +1008,9 @@ static int asn1_oid_node_from_base128(uint32_t *a, const uint8_t **in, size_t *i
 
 int asn1_object_identifier_to_octets(const uint32_t *nodes, size_t nodes_cnt, uint8_t *out, size_t *outlen)
 {
+	size_t len = 0;
+	size_t i;
+
 	if (!nodes || !outlen) {
 		error_print();
 		return -1;
@@ -1011,32 +1019,58 @@ int asn1_object_identifier_to_octets(const uint32_t *nodes, size_t nodes_cnt, ui
 		error_print();
 		return -1;
 	}
-	if (out) {
-		*out++ = (uint8_t)(nodes[0] * 40 + nodes[1]);
+	// X.690 8.19.4: the first subidentifier is 40 * X + Y in base 128, where X is 0, 1 or 2
+	// and Y < 40 unless X is 2
+	if (nodes[0] > 2 || (nodes[0] < 2 && nodes[1] >= 40) || nodes[1] > UINT32_MAX - 80) {
+		error_print();
+		return -1;
 	}
-	(*outlen) = 1;
-	nodes += 2;
-	nodes_cnt -= 2;
+	// a first subidentifier of more than one octet can exceed the ASN1_OID_MAX_OCTETS
+	// octets the callers provide, measure before writing
+	asn1_oid_node_to_base128(nodes[0] * 40 + nodes[1], NULL, &len);
+	for (i = 2; i < nodes_cnt; i++) {
+		asn1_oid_node_to_base128(nodes[i], NULL, &len);
+	}
+	if (len > ASN1_OID_MAX_OCTETS) {
+		error_print();
+		return -1;
+	}
 
-	while (nodes_cnt--) {
-		asn1_oid_node_to_base128(*nodes++, &out, outlen);
+	*outlen = 0;
+	asn1_oid_node_to_base128(nodes[0] * 40 + nodes[1], &out, outlen);
+	for (i = 2; i < nodes_cnt; i++) {
+		asn1_oid_node_to_base128(nodes[i], &out, outlen);
 	}
 	return 1;
 }
 
 int asn1_object_identifier_from_octets(uint32_t *nodes, size_t *nodes_cnt, const uint8_t *in, size_t inlen)
 {
+	uint32_t first;
+
 	if (!nodes_cnt || !in || !inlen) {
 		error_print();
 		return -1;
 	}
 
-	if (nodes) {
-		*nodes++ = (*in) / 40;
-		*nodes++ = (*in) % 40;
+	// X.690 8.19.4: the first subidentifier is 40 * X + Y for the first two nodes X.Y.
+	// It is encoded like the other subidentifiers, in the fewest possible octets
+	if (asn1_oid_node_from_base128(&first, &in, &inlen) != 1) {
+		error_print();
+		return -1;
 	}
-	in++;
-	inlen--;
+	if (nodes) {
+		if (first < 40) {
+			*nodes++ = 0;
+			*nodes++ = first;
+		} else if (first < 80) {
+			*nodes++ = 1;
+			*nodes++ = first - 40;
+		} else {
+			*nodes++ = 2;
+			*nodes++ = first - 80;
+		}
+	}
 	*nodes_cnt = 2;
 
 	while (inlen) {
