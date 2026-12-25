@@ -61,6 +61,18 @@ static int test_sm2_private_key(void)
 	}
 	sm2_private_key_print(stderr, 0, 4, "ECPrivateKey", d, dlen);
 
+	// ECPrivateKey with version 2^31, private key 1 and named SM2 parameters.
+	{
+		uint8_t invalid[55] = { 0x30, 53, 0x02, 5, 0, 0x80, 0, 0, 0, 0x04, 32,
+			[42] = 1, 0xa0, 10, 0x06, 8, 0x2a, 0x81, 0x1c, 0xcf, 0x55, 1, 0x82, 0x2d };
+		cp = invalid;
+		len = sizeof(invalid);
+		if (sm2_private_key_from_der(&tmp_key, &cp, &len) != -1) {
+			error_print();
+			return -1;
+		}
+	}
+
 	printf("%s() ok\n", __FUNCTION__);
 	return 1;
 }
