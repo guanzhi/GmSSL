@@ -1441,6 +1441,13 @@ int tls13_do_recv(TLS_CONNECT *conn)
 
 		// NewSessionTicket 也不应该是被单独接收的，只能在解密并解析了handshake之后才可以
 		case TLS_handshake_new_session_ticket:
+			// only the server sends NewSessionTicket
+			if (!conn->is_client) {
+				error_print();
+				tls_clean_record(conn);
+				tls13_send_alert(conn, TLS_alert_unexpected_message);
+				return -1;
+			}
 			if (tls13_process_new_session_ticket(conn) != 1) {
 				error_print();
 				return -1;

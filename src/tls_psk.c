@@ -396,6 +396,10 @@ int tls13_record_get_handshake_new_session_ticket(uint8_t *record,
 	return 1;
 }
 
+// size of a serialized Session without the ticket data, including the 2-byte length prefix
+#define TLS13_SESSION_FIXED_SIZE	(2 + 2 + 2 + (1 + 32) + 4 + 4 + 4 + 2)
+#define TLS13_MAX_SESSION_SIZE		512
+
 /*
 when recv NewSessionTicket, client save session info (psk, ticket, ...)
 
@@ -585,7 +589,7 @@ static int tls_uint16array_from_file(uint8_t *arr, size_t *arrlen, size_t maxlen
 int tls13_add_pre_shared_key_from_session_file(TLS_CONNECT *conn, FILE *fp)
 {
 	int ret;
-	uint8_t buf[512];
+	uint8_t buf[TLS13_MAX_SESSION_SIZE];
 	const uint8_t *cp = buf;
 	size_t len;
 
@@ -824,9 +828,17 @@ int tls13_process_new_session_ticket(TLS_CONNECT *conn)
 	tls13_hkdf_expand_label(conn->digest, resumption_master_secret, "resumption",
 		ticket_nonce, ticket_nonce_len, dgstlen, pre_shared_key);
 
-	uint8_t session[512];
+	uint8_t session[TLS13_MAX_SESSION_SIZE];
 	uint8_t *p = session;
 	size_t sessionlen = 0;
+
+	// ignore the ticket if the session does not fit, resumption is optional
+	if (ticketlen > sizeof(session) - TLS13_SESSION_FIXED_SIZE) {
+		if (conn->verbose) {
+			tls_trace("ignore {NewSessionTicket*}, ticket too long\n");
+		}
+		return 1;
+	}
 
 	uint32_t ticket_issue_time = (uint32_t)time(NULL);
 
