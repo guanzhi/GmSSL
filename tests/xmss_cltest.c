@@ -14,7 +14,7 @@
 #include <gmssl/error.h>
 
 
-static int test_xmss_cl_build_tree(XMSS_CL_CTX *cl_ctx)
+static int test_xmss_cl_build_tree(XMSS_CL_CTX *cl_ctx, uint32_t layer, uint64_t tree)
 {
 	xmss_sm3_digest_t seed;
 	xmss_sm3_digest_t secret;
@@ -30,8 +30,8 @@ static int test_xmss_cl_build_tree(XMSS_CL_CTX *cl_ctx)
 		seed[i] = (uint8_t)i;
 		secret[i] = (uint8_t)(0x80 + i);
 	}
-	xmss_adrs_set_layer_address(adrs, 0);
-	xmss_adrs_set_tree_address(adrs, 0);
+	xmss_adrs_set_layer_address(adrs, layer);
+	xmss_adrs_set_tree_address(adrs, tree);
 
 	if (!(cpu_tree = malloc(sizeof(xmss_sm3_digest_t) * tree_nodes))
 		|| !(cl_tree = malloc(sizeof(xmss_sm3_digest_t) * tree_nodes))) {
@@ -140,7 +140,8 @@ int main(void)
 		return 1;
 	}
 
-	if (test_xmss_cl_build_tree(&cl_ctx) != 1) goto end;
+	if (test_xmss_cl_build_tree(&cl_ctx, 0, 0) != 1) goto end;
+	if (test_xmss_cl_build_tree(&cl_ctx, 2, 0x123456789ULL) != 1) goto end;
 	if (test_xmss_cl_sign_verify(&cl_ctx) != 1) goto end;
 	if (test_xmssmt_cl_sign_verify(&cl_ctx) != 1) goto end;
 

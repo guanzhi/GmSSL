@@ -21,12 +21,11 @@
 #include <gmssl/error.h>
 
 
-static int test_lms_cl_derive_merkle_tree(void)
+static int test_lms_cl_derive_merkle_tree(int h, size_t batch)
 {
 	LMS_CL_CTX ctx;
 	lms_sm3_digest_t seed = {0};
 	uint8_t I[16] = {0};
-	int h = 5;
 	size_t n = (size_t)1 << h;
 	lms_sm3_digest_t *tree = NULL;
 	lms_sm3_digest_t *cl_tree = NULL;
@@ -55,6 +54,7 @@ static int test_lms_cl_derive_merkle_tree(void)
 		error_print();
 		goto end;
 	}
+	ctx.max_leaf_batch = batch;
 	if (lms_cl_derive_merkle_root(&ctx, seed, I, h, root) != 1) {
 		error_print();
 		goto end;
@@ -275,7 +275,8 @@ static int speed_lms_cl_derive_merkle_root(void)
 
 int main(void)
 {
-	if (test_lms_cl_derive_merkle_tree() != 1) goto err;
+	if (test_lms_cl_derive_merkle_tree(5, 0) != 1) goto err;
+	if (test_lms_cl_derive_merkle_tree(9, 257) != 1) goto err;
 	if (test_lms_cl_key_generate() != 1) goto err;
 	if (test_hss_cl_key_generate() != 1) goto err;
 #if ENABLE_TEST_SPEED

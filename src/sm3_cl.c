@@ -33,7 +33,7 @@ __constant uint K[64] = {
 
 uint rotl32(uint x, uint n)
 {
-	return (x << n) | (x >> (32 - n));
+	return rotate(x, n);
 }
 
 uint P0(uint x)
@@ -98,7 +98,7 @@ void copy32(__private uchar dst[32], __private const uchar src[32])
 	}
 }
 
-void sm3_compress_words(__private uint dgst[8], __private uint W[68])
+static inline void sm3_compress_words(__private uint dgst[8], __private uint W[16])
 {
 	uint A = dgst[0];
 	uint B = dgst[1];
@@ -111,16 +111,18 @@ void sm3_compress_words(__private uint dgst[8], __private uint W[68])
 	uint SS1, SS2, TT1, TT2;
 	uint j;
 
-	for (j = 16; j < 68; j++) {
-		W[j] = P1(W[j - 16] ^ W[j - 9] ^ rotl32(W[j - 3], 15))
-			^ rotl32(W[j - 13], 7) ^ W[j - 6];
-	}
-
+	// Expand only the word needed by this round, reusing the 16-word window.
+) "\n#pragma unroll 64\n" KERNEL(
 	for (j = 0; j < 64; j++) {
+		uint k = j + 4;
+		if (k >= 16) {
+			W[k & 15] = P1(W[k & 15] ^ W[(k - 9) & 15] ^ rotl32(W[(k - 3) & 15], 15))
+				^ rotl32(W[(k - 13) & 15], 7) ^ W[(k - 6) & 15];
+		}
 		SS1 = rotl32(rotl32(A, 12) + E + K[j], 7);
 		SS2 = SS1 ^ rotl32(A, 12);
-		TT1 = FF(A, B, C, j) + D + SS2 + (W[j] ^ W[j + 4]);
-		TT2 = GG(E, F, G, j) + H + SS1 + W[j];
+		TT1 = FF(A, B, C, j) + D + SS2 + (W[j & 15] ^ W[k & 15]);
+		TT2 = GG(E, F, G, j) + H + SS1 + W[j & 15];
 		D = C;
 		C = rotl32(B, 9);
 		B = A;
@@ -155,7 +157,7 @@ void sm3_init_state(__private uint dgst[8])
 
 void sm3_compress_blocks(__private uint dgst[8], __private uchar block[64])
 {
-	uint W[68];
+	uint W[16];
 	uint i;
 	for (i = 0; i < 16; i++) {
 		W[i] = load_be32_private(block + 4*i);
