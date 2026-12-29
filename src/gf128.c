@@ -17,18 +17,16 @@
 #include <gmssl/error.h>
 
 
-static uint64_t reverse_bits(uint64_t a)
+// In GHASH the first bit of each byte is its most significant bit.
+static uint64_t reverse_bits_per_byte(uint64_t x)
 {
-	uint64_t r = 0;
-	int i;
+	const uint64_t m1 = 0x5555555555555555ULL;
+	const uint64_t m2 = 0x3333333333333333ULL;
+	const uint64_t m4 = 0x0f0f0f0f0f0f0f0fULL;
 
-	for (i = 0; i < 63; i++) {
-		r |= a & 1;
-		r <<= 1;
-		a >>= 1;
-	}
-	r |= a & 1;
-	return r;
+	x = ((x & m1) << 1) | ((x >> 1) & m1);
+	x = ((x & m2) << 2) | ((x >> 2) & m2);
+	return ((x & m4) << 4) | ((x >> 4) & m4);
 }
 
 void gf128_set_zero(gf128_t r)
@@ -75,14 +73,17 @@ int gf128_print(FILE *fp, int fmt, int ind, const char *label, const gf128_t a)
 
 void gf128_from_bytes(gf128_t r, const uint8_t p[16])
 {
-	r[0] = reverse_bits(GETU64(p));
-	r[1] = reverse_bits(GETU64(p + 8));
+	r[0] = reverse_bits_per_byte(GETU64_LE(p));
+	r[1] = reverse_bits_per_byte(GETU64_LE(p + 8));
 }
 
 void gf128_to_bytes(const gf128_t a, uint8_t p[16])
 {
-	PUTU64(p, reverse_bits(a[0]));
-	PUTU64(p + 8, reverse_bits(a[1]));
+	uint64_t lo = reverse_bits_per_byte(a[0]);
+	uint64_t hi = reverse_bits_per_byte(a[1]);
+
+	PUTU64_LE(p, lo);
+	PUTU64_LE(p + 8, hi);
 }
 
 void gf128_add(gf128_t r, const gf128_t a, const gf128_t b)
