@@ -629,6 +629,7 @@ end:
 	x509_key_cleanup(&x509_key);
 	gmssl_secure_clear(passbuf, sizeof(passbuf));
 	if (cert) free(cert);
+	if (cacert) free(cacert);
 	if (keyfp) fclose(keyfp);
 	if (infile && infp) fclose(infp);
 	if (outfile && outfp) fclose(outfp);
