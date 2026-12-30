@@ -325,6 +325,27 @@ static int test_sm2_z256_modp(void)
 	return 1;
 }
 
+static int test_sm2_z256_modp_neg_zero(void)
+{
+	SM2_Z256_POINT G, A;
+	SM2_Z256_AFFINE_POINT infinity = {0};
+	sm2_z256_t k;
+
+	sm2_z256_point_mul_generator(&G, sm2_z256_one());
+	sm2_z256_set_zero(k);
+	sm2_z256_modp_neg(k, k);
+	A = G;
+	sm2_z256_point_sub_affine(&A, &A, &infinity);
+	if (!sm2_z256_is_zero(k) || sm2_z256_point_equ(&A, &G) != 1
+		|| sm2_z256_point_is_on_curve(&A) != 1) {
+		error_print();
+		return -1;
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
 static int test_sm2_z256_modn(void)
 {
 	struct {
@@ -1110,6 +1131,7 @@ int main(void)
 
 
 	if (test_sm2_z256_modp() != 1) goto err;
+	if (test_sm2_z256_modp_neg_zero() != 1) goto err;
 	if (test_sm2_z256_modp_mont_sqrt() != 1) goto err;
 	if (test_sm2_z256_modn() != 1) goto err;
 

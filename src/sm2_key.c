@@ -232,7 +232,12 @@ int sm2_private_key_from_der(SM2_KEY *key, const uint8_t **in, size_t *inlen)
 	const uint8_t *d;
 	size_t dlen;
 	sm2_z256_t private_key;
+	SM2_KEY new_key;
 
+	if (!key) {
+		error_print();
+		return -1;
+	}
 	if ((ret = asn1_sequence_from_der(&d, &dlen, in, inlen)) != 1) {
 		if (ret < 0) error_print();
 		return ret;
@@ -264,7 +269,7 @@ int sm2_private_key_from_der(SM2_KEY *key, const uint8_t **in, size_t *inlen)
 		return -1;
 	}
 	sm2_z256_from_bytes(private_key, prikey);
-	if (sm2_key_set_private_key(key, private_key) != 1) {
+	if (sm2_key_set_private_key(&new_key, private_key) != 1) {
 		gmssl_secure_clear(private_key, 32);
 		error_print();
 		return -1;
@@ -279,14 +284,18 @@ int sm2_private_key_from_der(SM2_KEY *key, const uint8_t **in, size_t *inlen)
 			|| asn1_length_is_zero(pubkey_len) != 1
 			|| pubkey_octets_len != 65
 			|| sm2_z256_point_from_octets(&tmp_key.public_key, pubkey_octets, pubkey_octets_len) != 1) {
+			gmssl_secure_clear(&new_key, sizeof(new_key));
 			error_print();
 			return -1;
 		}
-		if (sm2_public_key_equ(key, &tmp_key) != 1) {
+		if (sm2_public_key_equ(&new_key, &tmp_key) != 1) {
+			gmssl_secure_clear(&new_key, sizeof(new_key));
 			error_print();
 			return -1;
 		}
 	}
+	*key = new_key;
+	gmssl_secure_clear(&new_key, sizeof(new_key));
 	return 1;
 }
 

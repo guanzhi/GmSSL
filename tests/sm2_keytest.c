@@ -17,6 +17,56 @@
 #include <gmssl/pkcs8.h>
 
 
+static int test_sm2_private_key_from_der_invalid(void)
+{
+	// ECPrivateKey with private key 1 and named SM2 parameters.
+	uint8_t der[160] = { 0x30, 49, 0x02, 1, 1, 0x04, 32,
+		[38] = 1, 0xa0, 10, 0x06, 8, 0x2a, 0x81, 0x1c, 0xcf, 0x55, 1, 0x82, 0x2d };
+	const uint8_t *cp;
+	size_t len;
+	size_t i;
+	SM2_KEY sm2_key;
+	SM2_KEY other_key;
+	SM2_KEY saved;
+	uint8_t point[65];
+
+	// NULL key
+	len = 2 + der[1];
+	cp = der;
+	if (sm2_private_key_from_der(NULL, &cp, &len) != -1) {
+		error_print();
+		return -1;
+	}
+
+	// the attached public key is not [d]G, the object is not modified
+	if (sm2_key_generate(&sm2_key) != 1
+		|| sm2_key_generate(&other_key) != 1) {
+		error_print();
+		return -1;
+	}
+	sm2_z256_point_to_uncompressed_octets(&other_key.public_key, point);
+	i = 2 + der[1];
+	der[i++] = 0xa1;
+	der[i++] = 68;
+	der[i++] = 0x03;
+	der[i++] = 66;
+	der[i++] = 0x00;
+	memcpy(der + i, point, 65);
+	i += 65;
+	der[1] = (uint8_t)(i - 2);
+	saved = sm2_key;
+	cp = der;
+	len = i;
+	if (sm2_private_key_from_der(&sm2_key, &cp, &len) != -1
+		|| memcmp(&sm2_key, &saved, sizeof(sm2_key)) != 0) {
+		error_print();
+		return -1;
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
 static int test_sm2_private_key(void)
 {
 	SM2_KEY sm2_key;
@@ -272,6 +322,7 @@ static int test_sm2_key_set_public_key(void)
 
 int main(void)
 {
+	if (test_sm2_private_key_from_der_invalid() != 1) goto err;
 	if (test_sm2_private_key() != 1) goto err;
 	if (test_sm2_private_key_info() != 1) goto err;
 	if (test_sm2_enced_private_key_info() != 1) goto err;
