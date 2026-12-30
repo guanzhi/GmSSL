@@ -1091,6 +1091,13 @@ int x509_general_names_add_other_name(uint8_t *gns, size_t *gnslen, size_t maxle
 	const uint8_t *d;
 	size_t dlen;
 
+	// check the length before writing to buf
+	if (x509_other_name_to_der(nodes, nodes_cnt, value, value_len, NULL, &len) != 1
+		|| asn1_length_le(len, sizeof(buf)) != 1) {
+		error_print();
+		return -1;
+	}
+	len = 0;
 	if (x509_other_name_to_der(nodes, nodes_cnt, value, value_len, &p, &len) != 1
 		|| asn1_sequence_from_der(&d, &dlen, &cp, &len) != 1
 		|| x509_general_names_add_general_name(gns, gnslen, maxlen, choice, d, dlen) != 1) {
@@ -1112,6 +1119,16 @@ int x509_general_names_add_edi_party_name(uint8_t *gns, size_t *gnslen, size_t m
 	const uint8_t *d;
 	size_t dlen;
 
+	// check the length before writing to buf
+	if (x509_edi_party_name_to_der(
+			assigner_tag, assigner, assigner_len,
+			party_name_tag, party_name, party_name_len,
+			NULL, &len) != 1
+		|| asn1_length_le(len, sizeof(buf)) != 1) {
+		error_print();
+		return -1;
+	}
+	len = 0;
 	if (x509_edi_party_name_to_der(
 			assigner_tag, assigner, assigner_len,
 			party_name_tag, party_name, party_name_len,
@@ -1128,7 +1145,7 @@ int x509_general_names_add_registered_id(uint8_t *gns, size_t *gnslen, size_t ma
 	const uint32_t *nodes, size_t nodes_cnt)
 {
 	int choice = X509_gn_registered_id;
-	uint8_t d[64];
+	uint8_t d[ASN1_OID_MAX_OCTETS];
 	size_t dlen;
 
 	if (asn1_object_identifier_to_octets(nodes, nodes_cnt, d, &dlen) != 1

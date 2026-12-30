@@ -592,7 +592,6 @@ __ecp_sm2z256_mul_montq:
 	shlq	$32,%r11
 	shrq	$32,%rbp
 	subq	%r11,%r12
-	movq	32(%rbx),%rax
 	sbbq	%rbp,%r13
 	sbbq	%r11,%r8
 	sbbq	%rbp,%r9

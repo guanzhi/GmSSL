@@ -251,6 +251,37 @@ static int test_asn1_int(void)
 	return 1;
 }
 
+static int test_asn1_int_out_of_range(void)
+{
+	uint8_t int_max[] = { 0x02, 0x04, 0x7f, 0xff, 0xff, 0xff };
+	uint8_t int_2_31[] = { 0x02, 0x05, 0x00, 0x80, 0x00, 0x00, 0x00 };
+	const uint8_t *cp;
+	size_t len;
+	int val;
+
+	cp = int_max;
+	len = sizeof(int_max);
+	if (asn1_int_from_der(&val, &cp, &len) != 1
+		|| val != 0x7fffffff
+		|| len != 0) {
+		error_print();
+		return -1;
+	}
+
+	// val is not modified on failure
+	val = 5;
+	cp = int_2_31;
+	len = sizeof(int_2_31);
+	if (asn1_int_from_der(&val, &cp, &len) != -1
+		|| val != 5) {
+		error_print();
+		return -1;
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
 static int test_asn1_bits(void)
 {
 	int tests[] = {
@@ -984,6 +1015,7 @@ int main(void)
 {
 	if (test_asn1_tag() != 1) goto err;
 	if (test_asn1_utf8_string() != 1) goto err;
+	if (test_asn1_int_out_of_range() != 1) goto err;
 	if (test_asn1_string_code_point_from_bytes() != 1) goto err;
 	if (test_asn1_object_identifier_max_nodes() != 1) goto err;
 /*
