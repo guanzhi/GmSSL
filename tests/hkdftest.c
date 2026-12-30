@@ -250,6 +250,16 @@ static int test_hkdf(void)
 			return -1;
 		}
 
+		// Check prefixes on both sides of the single-block boundary.
+		for (len = 0; len <= okmlen && len <= digest->digest_size + 1; len++) {
+			memset(buf, 0xa5, sizeof(buf));
+			if (hkdf_expand(digest, prk, prklen, info, infolen, len, buf) != 1
+				|| memcmp(buf, okm, len) != 0 || buf[len] != 0xa5) {
+				error_print();
+				return -1;
+			}
+		}
+
 		printf("\n");
 
 	}

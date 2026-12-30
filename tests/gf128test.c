@@ -94,6 +94,31 @@ int test_gf128_mul_more(void)
 	return 1;
 }
 
+static int test_gf128_bytes(void)
+{
+	int i;
+
+	for (i = 0; i < 128; i++) {
+		uint8_t in[16] = {0};
+		uint8_t out[16];
+		gf128_t expected = {0};
+		gf128_t a;
+
+		in[i / 8] = (uint8_t)(0x80 >> (i % 8));
+		expected[i / 64] = (uint64_t)1 << (i % 64);
+		gf128_from_bytes(a, in);
+		gf128_to_bytes(expected, out);
+		if (a[0] != expected[0] || a[1] != expected[1]
+			|| memcmp(out, in, sizeof(in)) != 0) {
+			error_print();
+			return -1;
+		}
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
 int test_gf128_from_hex(void)
 {
 	char *tests[] = {
@@ -175,6 +200,7 @@ int test_gf128_mul(void)
 
 int main(void)
 {
+	if (test_gf128_bytes() != 1) goto err;
 	if (test_gf128_mul_by_2() != 1) goto err;
 	if (test_gf128_mul_more() != 1) goto err;
 	if (test_gf128_from_hex() != 1) goto err;

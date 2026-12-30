@@ -14,6 +14,7 @@
 #include <string.h>
 #include <gmssl/sm3.h>
 #include <gmssl/hmac.h>
+#include <gmssl/mem.h>
 #include <gmssl/error.h>
 
 /*
@@ -78,39 +79,40 @@ int hkdf_expand(const DIGEST *digest, const uint8_t *prk, size_t prklen,
 	const uint8_t *opt_info, size_t opt_infolen,
 	size_t L, uint8_t *okm)
 {
+	int ret = -1;
 	HMAC_CTX hmac_ctx;
+	HMAC_CTX ctx_tmpl;
+	int multi;
 	uint8_t T[HMAC_MAX_SIZE];
 	uint8_t counter = 0x01;
-	size_t len;
+	size_t len = 0;
 
-	if (L > 0) {
-		if (hmac_init(&hmac_ctx, digest, prk, prklen) != 1
-			|| hmac_update(&hmac_ctx, opt_info, opt_infolen) < 0
-			|| hmac_update(&hmac_ctx, &counter, 1) != 1
-			|| hmac_finish(&hmac_ctx, T, &len) != 1) {
-			error_print();
-			return -1;
-		}
-		counter++;
-		if (len > L) {
-			len = L;
-		}
-		memcpy(okm, T, len);
-		okm += len;
-		L -= len;
+	if (!L) {
+		return 1;
+	}
+	// Each output block starts with the same inner and outer HMAC states.
+	if (hmac_init(&hmac_ctx, digest, prk, prklen) != 1) {
+		error_print();
+		return -1;
+	}
+	multi = L > digest->digest_size;
+	if (multi) {
+		ctx_tmpl = hmac_ctx;
 	}
 	while (L > 0) {
 		if (counter == 0) {
 			error_print();
-			return -1;
+			goto end;
 		}
-		if (hmac_init(&hmac_ctx, digest, prk, prklen) != 1
-			|| hmac_update(&hmac_ctx, T, len) != 1
+		if (len) {
+			hmac_ctx = ctx_tmpl;
+		}
+		if ((len && hmac_update(&hmac_ctx, T, len) != 1)
 			|| hmac_update(&hmac_ctx, opt_info, opt_infolen) < 0
 			|| hmac_update(&hmac_ctx, &counter, 1) != 1
 			|| hmac_finish(&hmac_ctx, T, &len) != 1) {
 			error_print();
-			return -1;
+			goto end;
 		}
 		counter++;
 		if (len > L) {
@@ -120,7 +122,13 @@ int hkdf_expand(const DIGEST *digest, const uint8_t *prk, size_t prklen,
 		okm += len;
 		L -= len;
 	}
-	return 1;
+	ret = 1;
+end:
+	// hmac_finish clears its working context on success.
+	if (ret != 1) gmssl_secure_clear(&hmac_ctx, sizeof(hmac_ctx));
+	if (multi) gmssl_secure_clear(&ctx_tmpl, sizeof(ctx_tmpl));
+	gmssl_secure_clear(T, sizeof(T));
+	return ret;
 }
 
 int sm3_hkdf_extract(const uint8_t *salt, size_t saltlen,
@@ -149,40 +157,18 @@ int sm3_hkdf_expand(const uint8_t prk[32],
 	SM3_HMAC_CTX hmac_ctx;
 	uint8_t T[SM3_HMAC_SIZE];
 	uint8_t counter = 0x01;
-	size_t len;
 
-	if (L > 0) {
-		sm3_hmac_init(&hmac_ctx, prk, 32);
-		sm3_hmac_update(&hmac_ctx, opt_info, opt_infolen);
-		sm3_hmac_update(&hmac_ctx, &counter, 1);
-		sm3_hmac_finish(&hmac_ctx, T);
-		counter++;
-		len = SM3_HMAC_SIZE;
-		if (len > L) {
-			len = L;
-		}
-		memcpy(okm, T, len);
-		okm += len;
-		L -= len;
+	if (L > SM3_HMAC_SIZE) {
+		return hkdf_expand(DIGEST_sm3(), prk, SM3_HMAC_SIZE, opt_info, opt_infolen, L, okm);
 	}
-	while (L > 0) {
-		if (counter == 0) {
-			error_print();
-			return -1;
-		}
-		sm3_hmac_init(&hmac_ctx, prk, 32);
-		sm3_hmac_update(&hmac_ctx, T, len);
+	if (L > 0) {
+		sm3_hmac_init(&hmac_ctx, prk, SM3_HMAC_SIZE);
 		sm3_hmac_update(&hmac_ctx, opt_info, opt_infolen);
 		sm3_hmac_update(&hmac_ctx, &counter, 1);
 		sm3_hmac_finish(&hmac_ctx, T);
-		counter++;
-		len = SM3_HMAC_SIZE;
-		if (len > L) {
-			len = L;
-		}
-		memcpy(okm, T, len);
-		okm += len;
-		L -= len;
+		memcpy(okm, T, L);
+		gmssl_secure_clear(&hmac_ctx, sizeof(hmac_ctx));
+		gmssl_secure_clear(T, sizeof(T));
 	}
 	return 1;
 }

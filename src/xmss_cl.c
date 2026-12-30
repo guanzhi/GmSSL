@@ -182,7 +182,7 @@ int xmss_cl_build_tree(XMSS_CL_CTX *ctx,
 
 	u32_height = (uint32_t)height;
 	local_work_size = ctx->local_work_size;
-	global_work_size = gmssl_cl_round_up(n, local_work_size);
+	global_work_size = n * local_work_size;
 	{
 		cl_uint arg = 0;
 		uint32_t leaf_count = (uint32_t)n;
@@ -608,73 +608,93 @@ int xmssmt_cl_sign_init(XMSS_CL_CTX *cl_ctx, XMSSMT_SIGN_CTX *sign_ctx, XMSSMT_K
 
 static const char *xmss_cl_src = KERNEL(
 
+void sm3_finish_96(__private const uint state[8], __private const uchar tail[32],
+	__private uchar out[32])
+{
+	uint dgst[8], W[16];
+	uint i;
+	for (i = 0; i < 8; i++) {
+		dgst[i] = state[i];
+		W[i] = load_be32_private(tail + 4*i);
+	}
+	W[8] = 0x80000000U;
+	for (i = 9; i < 15; i++) W[i] = 0;
+	W[15] = 96 * 8;
+	sm3_compress_words(dgst, W);
+	for (i = 0; i < 8; i++) store_be32(out + 4*i, dgst[i]);
+}
+
+void sm3_finish_128(__private uint dgst[8], __private uchar out[32])
+{
+	uint W[16];
+	uint i;
+	W[0] = 0x80000000U;
+	for (i = 1; i < 15; i++) W[i] = 0;
+	W[15] = 128 * 8;
+	sm3_compress_words(dgst, W);
+	for (i = 0; i < 8; i++) store_be32(out + 4*i, dgst[i]);
+}
+
 void sm3_hash_parts_3(__private const uchar a[32], __private const uchar b[32],
 	__private const uchar c[32], __private uchar out[32])
 {
-	uint dgst[8];
-	uchar block[64];
-	uint num = 0;
-	ulong nblocks = 0;
-	uint i;
+	uint dgst[8], W[16], i;
 	sm3_init_state(dgst);
-	for (i = 0; i < 32; i++) sm3_update_byte(dgst, block, &num, &nblocks, a[i]);
-	for (i = 0; i < 32; i++) sm3_update_byte(dgst, block, &num, &nblocks, b[i]);
-	for (i = 0; i < 32; i++) sm3_update_byte(dgst, block, &num, &nblocks, c[i]);
-	sm3_finish_ctx(dgst, block, num, nblocks, out);
+	for (i = 0; i < 8; i++) {
+		W[i] = load_be32_private(a + 4*i);
+		W[8+i] = load_be32_private(b + 4*i);
+	}
+	sm3_compress_words(dgst, W);
+	sm3_finish_96(dgst, c, out);
 }
 
 void sm3_hash_parts_4(__private const uchar a[32], __private const uchar b[32],
 	__private const uchar c[32], __private const uchar d[32], __private uchar out[32])
 {
-	uint dgst[8];
-	uchar block[64];
-	uint num = 0;
-	ulong nblocks = 0;
-	uint i;
+	uint dgst[8], W[16], i;
 	sm3_init_state(dgst);
-	for (i = 0; i < 32; i++) sm3_update_byte(dgst, block, &num, &nblocks, a[i]);
-	for (i = 0; i < 32; i++) sm3_update_byte(dgst, block, &num, &nblocks, b[i]);
-	for (i = 0; i < 32; i++) sm3_update_byte(dgst, block, &num, &nblocks, c[i]);
-	for (i = 0; i < 32; i++) sm3_update_byte(dgst, block, &num, &nblocks, d[i]);
-	sm3_finish_ctx(dgst, block, num, nblocks, out);
+	for (i = 0; i < 8; i++) {
+		W[i] = load_be32_private(a + 4*i);
+		W[8+i] = load_be32_private(b + 4*i);
+	}
+	sm3_compress_words(dgst, W);
+	for (i = 0; i < 8; i++) {
+		W[i] = load_be32_private(c + 4*i);
+		W[8+i] = load_be32_private(d + 4*i);
+	}
+	sm3_compress_words(dgst, W);
+	sm3_finish_128(dgst, out);
 }
 
 void sm3_hash_domain_secret_seed_adrs(__global const uchar *secret, __global const uchar *seed,
 	__private const uchar adrs[32], __private uchar out[32])
 {
-	uint dgst[8];
-	uchar block[64];
-	uint num = 0;
-	ulong nblocks = 0;
-	uint i;
-
+	uint dgst[8], W[16], i;
 	sm3_init_state(dgst);
-	for (i = 0; i < 31; i++) sm3_update_byte(dgst, block, &num, &nblocks, 0);
-	sm3_update_byte(dgst, block, &num, &nblocks, 4);
-	for (i = 0; i < 32; i++) sm3_update_byte(dgst, block, &num, &nblocks, secret[i]);
-	for (i = 0; i < 32; i++) sm3_update_byte(dgst, block, &num, &nblocks, seed[i]);
-	for (i = 0; i < 32; i++) sm3_update_byte(dgst, block, &num, &nblocks, adrs[i]);
-	sm3_finish_ctx(dgst, block, num, nblocks, out);
+	for (i = 0; i < 7; i++) W[i] = 0;
+	W[7] = 4;
+	for (i = 0; i < 8; i++) W[8+i] = load_be32(secret + 4*i);
+	sm3_compress_words(dgst, W);
+	for (i = 0; i < 8; i++) {
+		W[i] = load_be32(seed + 4*i);
+		W[8+i] = load_be32_private(adrs + 4*i);
+	}
+	sm3_compress_words(dgst, W);
+	sm3_finish_128(dgst, out);
 }
 
-void sm3_prf_seed_adrs(__global const uchar *seed, __private const uchar adrs[32],
-	__private uchar out[32])
+// The first block of every address PRF is toByte(3, 32) || seed.
+void sm3_prf_seed_init(__global const uchar *seed, __private uint state[8])
 {
-	uint dgst[8];
-	uchar block[64];
-	uint num = 0;
-	ulong nblocks = 0;
-	uint i;
-
-	sm3_init_state(dgst);
-	for (i = 0; i < 31; i++) sm3_update_byte(dgst, block, &num, &nblocks, 0);
-	sm3_update_byte(dgst, block, &num, &nblocks, 3);
-	for (i = 0; i < 32; i++) sm3_update_byte(dgst, block, &num, &nblocks, seed[i]);
-	for (i = 0; i < 32; i++) sm3_update_byte(dgst, block, &num, &nblocks, adrs[i]);
-	sm3_finish_ctx(dgst, block, num, nblocks, out);
+	uint W[16], i;
+	sm3_init_state(state);
+	for (i = 0; i < 7; i++) W[i] = 0;
+	W[7] = 3;
+	for (i = 0; i < 8; i++) W[8+i] = load_be32(seed + 4*i);
+	sm3_compress_words(state, W);
 }
 
-void xmss_wots_chain_cl(__private uchar y[32], __global const uchar *seed,
+void xmss_wots_chain_cl(__private uchar y[32], __private const uint prf_state[8],
 	__private uchar adrs[32], uint start, uint steps)
 {
 	uchar key[32];
@@ -685,16 +705,16 @@ void xmss_wots_chain_cl(__private uchar y[32], __global const uchar *seed,
 	for (i = 0; i < steps; i++) {
 		set_be32(adrs + 24, start + i);
 		set_be32(adrs + 28, 0);
-		sm3_prf_seed_adrs(seed, adrs, key);
+		sm3_finish_96(prf_state, adrs, key);
 		set_be32(adrs + 28, 1);
-		sm3_prf_seed_adrs(seed, adrs, bitmask);
+		sm3_finish_96(prf_state, adrs, bitmask);
 		for (k = 0; k < 32; k++) y[k] ^= bitmask[k];
 		sm3_hash_parts_3(domain0, key, y, y);
 	}
 }
 
 void xmss_tree_hash_cl(__private const uchar left[32], __private const uchar right[32],
-	__global const uchar *seed, __private uchar adrs[32], __private uchar parent[32])
+	__private const uint prf_state[8], __private uchar adrs[32], __private uchar parent[32])
 {
 	uchar key[32];
 	uchar bm0[32];
@@ -705,11 +725,11 @@ void xmss_tree_hash_cl(__private const uchar left[32], __private const uchar rig
 	for (i = 0; i < 31; i++) domain1[i] = 0;
 	domain1[31] = 1;
 	set_be32(adrs + 28, 0);
-	sm3_prf_seed_adrs(seed, adrs, key);
+	sm3_finish_96(prf_state, adrs, key);
 	set_be32(adrs + 28, 1);
-	sm3_prf_seed_adrs(seed, adrs, bm0);
+	sm3_finish_96(prf_state, adrs, bm0);
 	set_be32(adrs + 28, 2);
-	sm3_prf_seed_adrs(seed, adrs, bm1);
+	sm3_finish_96(prf_state, adrs, bm1);
 	for (i = 0; i < 32; i++) {
 		bm0[i] ^= left[i];
 		bm1[i] ^= right[i];
@@ -717,65 +737,58 @@ void xmss_tree_hash_cl(__private const uchar left[32], __private const uchar rig
 	sm3_hash_parts_4(domain1, key, bm0, bm1, parent);
 }
 
-void xmss_derive_leaf_cl(__global const uchar *secret, __global const uchar *seed,
-	__global const uchar *base_adrs, uint q, __private uchar root[32])
-{
-	uchar pk[67][32];
-	uchar adrs[32];
-	uint chain;
-	uint len = 67;
-	uint h = 0;
-	uint i;
-
-	for (i = 0; i < 12; i++) adrs[i] = base_adrs[i];
-	set_be32(adrs + 12, 0);
-	set_be32(adrs + 16, q);
-	set_be32(adrs + 20, 0);
-	set_be32(adrs + 24, 0);
-	set_be32(adrs + 28, 0);
-
-	for (chain = 0; chain < 67; chain++) {
-		set_be32(adrs + 20, chain);
-		set_be32(adrs + 24, 0);
-		set_be32(adrs + 28, 0);
-		sm3_hash_domain_secret_seed_adrs(secret, seed, adrs, pk[chain]);
-		xmss_wots_chain_cl(pk[chain], seed, adrs, 0, 15);
-	}
-
-	for (i = 0; i < 12; i++) adrs[i] = base_adrs[i];
-	set_be32(adrs + 12, 1);
-	set_be32(adrs + 16, q);
-	set_be32(adrs + 20, h++);
-	set_be32(adrs + 24, 0);
-	set_be32(adrs + 28, 0);
-
-	while (len > 1) {
-		for (i = 0; i < len/2; i++) {
-			set_be32(adrs + 24, i);
-			xmss_tree_hash_cl(pk[2*i], pk[2*i + 1], seed, adrs, pk[i]);
-		}
-		if (len & 1) {
-			copy32(pk[len/2], pk[len - 1]);
-		}
-		len = (len + 1)/2;
-		set_be32(adrs + 20, h++);
-	}
-	copy32(root, pk[0]);
-}
-
 __kernel void xmss_leafs(__global const uchar *secret, __global const uchar *seed,
 	__global const uchar *base_adrs, uint leaf_offset, uint leaf_count,
 	uint height, __global uchar *tree)
 {
-	uint id = get_global_id(0);
-	uint q;
-	uchar leaf[32];
-	uint i;
+	__local uchar pk[67][32];
+	uint id = get_group_id(0);
+	uint lane = get_local_id(0);
+	uint q = leaf_offset + id;
+	uint prf_state[8];
+	uchar adrs[32];
+	uchar y[32];
+	uint i, k, h, len;
 
 	if (id >= leaf_count) return;
-	q = leaf_offset + id;
-	xmss_derive_leaf_cl(secret, seed, base_adrs, q, leaf);
-	for (i = 0; i < 32; i++) tree[q*32 + i] = leaf[i];
+	for (k = 0; k < 12; k++) adrs[k] = base_adrs[k];
+	set_be32(adrs + 12, 0);
+	set_be32(adrs + 16, q);
+	sm3_prf_seed_init(seed, prf_state);
+
+	// One group computes the 67 independent WOTS+ chains of this leaf.
+	for (i = lane; i < 67; i += get_local_size(0)) {
+		set_be32(adrs + 20, i);
+		set_be32(adrs + 24, 0);
+		set_be32(adrs + 28, 0);
+		sm3_hash_domain_secret_seed_adrs(secret, seed, adrs, y);
+		xmss_wots_chain_cl(y, prf_state, adrs, 0, 15);
+		for (k = 0; k < 32; k++) pk[i][k] = y[k];
+	}
+
+	// Keep parents in the left child's slot. At level h adjacent nodes
+	// are 2^h slots apart and an unpaired node stays in place.
+	set_be32(adrs + 12, 1);
+	for (h = 0, len = 67; len > 1; h++, len = (len + 1)/2) {
+		barrier(CLK_LOCAL_MEM_FENCE);
+		set_be32(adrs + 20, h);
+		for (i = lane; i < len/2; i += get_local_size(0)) {
+			uint left = (2*i) << h;
+			uint right = left + (1U << h);
+			uchar a[32], b[32];
+
+			set_be32(adrs + 24, i);
+			for (k = 0; k < 32; k++) {
+				a[k] = pk[left][k];
+				b[k] = pk[right][k];
+			}
+			xmss_tree_hash_cl(a, b, prf_state, adrs, y);
+			for (k = 0; k < 32; k++) pk[left][k] = y[k];
+		}
+	}
+	if (lane == 0) {
+		for (k = 0; k < 32; k++) tree[q*32 + k] = pk[0][k];
+	}
 }
 
 __kernel void xmss_internal_nodes(__global const uchar *seed, __global const uchar *base_adrs,
@@ -787,6 +800,7 @@ __kernel void xmss_internal_nodes(__global const uchar *seed, __global const uch
 	uchar left[32];
 	uchar right[32];
 	uchar parent[32];
+	uint prf_state[8];
 	uint i;
 
 	if (id >= level_nodes) return;
@@ -798,7 +812,8 @@ __kernel void xmss_internal_nodes(__global const uchar *seed, __global const uch
 	set_be32(adrs + 28, 0);
 	copy32_from_global(left, tree + (children_offset + 2*id)*32);
 	copy32_from_global(right, tree + (children_offset + 2*id + 1)*32);
-	xmss_tree_hash_cl(left, right, seed, adrs, parent);
+	sm3_prf_seed_init(seed, prf_state);
+	xmss_tree_hash_cl(left, right, prf_state, adrs, parent);
 	for (i = 0; i < 32; i++) tree[(parents_offset + id)*32 + i] = parent[i];
 }
 

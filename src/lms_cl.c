@@ -113,6 +113,14 @@ end:
 	return -1;
 }
 
+// Small trees need more groups to expose independent work. For large trees
+// pack up to five leaves per group to keep all lanes busy across 34 chains.
+// The local buffers in both leaf kernels hold five padded messages each.
+static size_t lms_cl_leaf_groups(uint32_t count)
+{
+	return count < 256 ? count : (count + 4)/5;
+}
+
 static int lms_cl_enqueue_leafs_tree(LMS_CL_CTX *ctx, cl_mem mem_seed, cl_mem mem_I,
 	uint32_t leaf_offset, uint32_t leaf_count, uint32_t h, cl_mem mem_tree)
 {
@@ -132,7 +140,7 @@ static int lms_cl_enqueue_leafs_tree(LMS_CL_CTX *ctx, cl_mem mem_seed, cl_mem me
 	}
 
 	local_work_size = ctx->local_work_size;
-	global_work_size = gmssl_cl_round_up(leaf_count, local_work_size);
+	global_work_size = lms_cl_leaf_groups(leaf_count) * local_work_size;
 	if ((err = clEnqueueNDRangeKernel(ctx->queue, ctx->leafs_tree_kernel, 1, NULL,
 		&global_work_size, &local_work_size, 0, NULL, NULL)) != CL_SUCCESS) {
 		cl_error_print(err);
@@ -160,7 +168,7 @@ static int lms_cl_enqueue_leafs_compact(LMS_CL_CTX *ctx, cl_mem mem_seed, cl_mem
 	}
 
 	local_work_size = ctx->local_work_size;
-	global_work_size = gmssl_cl_round_up(leaf_count, local_work_size);
+	global_work_size = lms_cl_leaf_groups(leaf_count) * local_work_size;
 	if ((err = clEnqueueNDRangeKernel(ctx->queue, ctx->leafs_compact_kernel, 1, NULL,
 		&global_work_size, &local_work_size, 0, NULL, NULL)) != CL_SUCCESS) {
 		cl_error_print(err);
@@ -715,97 +723,102 @@ int hss_cl_sign_init(LMS_CL_CTX *ctx, HSS_SIGN_CTX *sign_ctx, HSS_KEY *key)
 
 static const char *lms_cl_src = KERNEL(
 
-void sm3_hash_lmots_step(__global const uchar *I, uint q, ushort i, uchar j,
-	__private const uchar in[32], __private uchar out[32])
+// Each LM-OTS chain uses 256 single-block hashes of I || q || i || j || value (55 bytes).
+void lms_compute_leafs(__global const uchar *seed, __global const uchar *I,
+	uint leaf_offset, uint leaf_count, uint h, __local uchar *messages, __global uchar *leafs)
 {
-	uint dgst[8];
-	uint W[68];
-	uint k;
-
-	sm3_init_state(dgst);
-	W[0] = load_be32(I);
-	W[1] = load_be32(I + 4);
-	W[2] = load_be32(I + 8);
-	W[3] = load_be32(I + 12);
-	W[4] = q;
-	W[5] = ((uint)i << 16) | ((uint)j << 8) | (uint)in[0];
-	for (k = 0; k < 7; k++) {
-		W[6 + k] = load_be32_private(in + 1 + 4*k);
-	}
-	W[13] = ((uint)in[29] << 24) | ((uint)in[30] << 16) | ((uint)in[31] << 8) | 0x80U;
-	W[14] = 0;
-	W[15] = 440;
-	sm3_compress_words(dgst, W);
-	for (k = 0; k < 8; k++) {
-		store_be32(out + 4*k, dgst[k]);
-	}
-}
-
-void sm3_public_hash_update(__private uint dgst[8], __private uchar block[64],
-	__private uint *num, __private ulong *nblocks, __private const uchar z[32])
-{
-	uint i;
-	for (i = 0; i < 32; i++) {
-		sm3_update_byte(dgst, block, num, nblocks, z[i]);
-	}
-}
-
-void lms_compute_leaf(__global const uchar *seed, __global const uchar *I,
-	uint q, uint h, __private uchar leaf[32])
-{
-	uchar z[32];
-	uchar tmp[32];
-	uint dgst[8];
-	uchar block[64];
-	uint num = 0;
-	ulong nblocks = 0;
+	uint dgst[8], W[16];
 	uint i, j, k;
-	uint r = (1U << h) + q;
+	uint id = get_group_id(0);
+	uint stride = get_num_groups(0);
+	uint count = 1 + (leaf_count - 1 - id)/stride;
+	uint pos;
 
-	sm3_init_state(dgst);
-	for (i = 0; i < 16; i++) {
-		sm3_update_byte(dgst, block, &num, &nblocks, I[i]);
-	}
-	sm3_update_byte(dgst, block, &num, &nblocks, (uchar)(q >> 24));
-	sm3_update_byte(dgst, block, &num, &nblocks, (uchar)(q >> 16));
-	sm3_update_byte(dgst, block, &num, &nblocks, (uchar)(q >> 8));
-	sm3_update_byte(dgst, block, &num, &nblocks, (uchar)q);
-	sm3_update_byte(dgst, block, &num, &nblocks, 0x80);
-	sm3_update_byte(dgst, block, &num, &nblocks, 0x80);
+	// Interleave leaves across groups. Each group hashes up to 5 leaves.
+	for (pos = get_local_id(0); pos < count * 34; pos += get_local_size(0)) {
+		uint q = leaf_offset + id + (pos / 34)*stride;
+		__local uchar *msg = messages + (pos / 34)*1152;
 
-	for (i = 0; i < 34; i++) {
-		for (k = 0; k < 32; k++) {
-			tmp[k] = seed[k];
+		i = pos % 34;
+		for (k = 0; k < 8; k++) {
+			dgst[k] = load_be32(seed + 4*k);
 		}
-		sm3_hash_lmots_step(I, q, (ushort)i, 0xff, tmp, z);
-		for (j = 0; j < 255; j++) {
-			for (k = 0; k < 32; k++) {
-				tmp[k] = z[k];
+		// The first step derives the secret with j = 255, then j = 0..254.
+		for (j = 0; j < 256; j++) {
+			W[0] = load_be32(I);
+			W[1] = load_be32(I + 4);
+			W[2] = load_be32(I + 8);
+			W[3] = load_be32(I + 12);
+			W[4] = q;
+			W[5] = (i << 16) | (((j - 1) & 255) << 8) | (dgst[0] >> 24);
+			for (k = 0; k < 7; k++) {
+				W[6 + k] = (dgst[k] << 8) | (dgst[k + 1] >> 24);
 			}
-			sm3_hash_lmots_step(I, q, (ushort)i, (uchar)j, tmp, z);
+			W[13] = (dgst[7] << 8) | 0x80U;
+			W[14] = 0;
+			W[15] = 55 * 8;
+			sm3_init_state(dgst);
+			sm3_compress_words(dgst, W);
 		}
-		sm3_public_hash_update(dgst, block, &num, &nblocks, z);
+		for (k = 0; k < 8; k++) {
+			__local uchar *p = msg + 22 + 32*i + 4*k;
+			p[0] = (uchar)(dgst[k] >> 24);
+			p[1] = (uchar)(dgst[k] >> 16);
+			p[2] = (uchar)(dgst[k] >> 8);
+			p[3] = (uchar)dgst[k];
+		}
 	}
-	sm3_finish_ctx(dgst, block, num, nblocks, tmp);
+	barrier(CLK_LOCAL_MEM_FENCE);
+	for (pos = get_local_id(0); pos < count; pos += get_local_size(0)) {
+		uint q = leaf_offset + id + pos*stride;
+		uint r = (1U << h) + q;
+		__local uchar *msg = messages + pos*1152;
+		__global uchar *leaf = leafs + (id + pos*stride)*32;
 
-	sm3_init_state(dgst);
-	{
-		uint W[68];
+		// Hash I || q || D_PBLC || z[0] ... z[33] (1110 bytes, 18 padded blocks).
+		for (k = 0; k < 16; k++) {
+			msg[k] = I[k];
+		}
+		msg[16] = (uchar)(q >> 24);
+		msg[17] = (uchar)(q >> 16);
+		msg[18] = (uchar)(q >> 8);
+		msg[19] = (uchar)q;
+		msg[20] = msg[21] = 0x80;
+		msg[1110] = 0x80;
+		for (k = 1111; k < 1150; k++) {
+			msg[k] = 0;
+		}
+		msg[1150] = (uchar)((1110 * 8) >> 8);
+		msg[1151] = (uchar)((1110 * 8) & 0xff);
+		sm3_init_state(dgst);
+		for (i = 0; i < 18; i++) {
+			for (k = 0; k < 16; k++) {
+				__local const uchar *p = msg + 64*i + 4*k;
+				W[k] = ((uint)p[0] << 24) | ((uint)p[1] << 16) | ((uint)p[2] << 8) | p[3];
+			}
+			sm3_compress_words(dgst, W);
+		}
+
+		// Hash I || r || D_LEAF || public hash (54 bytes).
 		W[0] = load_be32(I);
 		W[1] = load_be32(I + 4);
 		W[2] = load_be32(I + 8);
 		W[3] = load_be32(I + 12);
 		W[4] = r;
-		W[5] = 0x82820000U | ((uint)tmp[0] << 8) | (uint)tmp[1];
+		W[5] = 0x82820000U | (dgst[0] >> 16);
 		for (k = 0; k < 7; k++) {
-			W[6 + k] = load_be32_private(tmp + 2 + 4*k);
+			W[6 + k] = (dgst[k] << 16) | (dgst[k + 1] >> 16);
 		}
-		W[13] = ((uint)tmp[30] << 24) | ((uint)tmp[31] << 16) | 0x8000U;
+		W[13] = (dgst[7] << 16) | 0x8000U;
 		W[14] = 0;
-		W[15] = 432;
+		W[15] = 54 * 8;
+		sm3_init_state(dgst);
 		sm3_compress_words(dgst, W);
 		for (k = 0; k < 8; k++) {
-			store_be32(leaf + 4*k, dgst[k]);
+			leaf[4*k] = (uchar)(dgst[k] >> 24);
+			leaf[4*k + 1] = (uchar)(dgst[k] >> 16);
+			leaf[4*k + 2] = (uchar)(dgst[k] >> 8);
+			leaf[4*k + 3] = (uchar)dgst[k];
 		}
 	}
 }
@@ -814,7 +827,7 @@ void sm3_hash_internal(__global const uchar *I, uint r,
 	__global const uchar *left, __global const uchar *right, __global uchar *out)
 {
 	uint dgst[8];
-	uint W[68];
+	uint W[16];
 	uint k;
 
 	sm3_init_state(dgst);
@@ -855,37 +868,18 @@ void sm3_hash_internal(__global const uchar *I, uint r,
 __kernel void lms_leafs_tree(__global const uchar *seed, __global const uchar *I,
 	uint leaf_offset, uint leaf_count, uint h, __global uchar *tree)
 {
-	uint id = get_global_id(0);
-	uint q;
-	uint r;
-	uchar leaf[32];
-	uint i;
+	__local uchar msg[5 * 18 * 64];
+	uint first = (1U << h) + leaf_offset - 1;
 
-	if (id >= leaf_count) {
-		return;
-	}
-	q = leaf_offset + id;
-	r = (1U << h) + q;
-	lms_compute_leaf(seed, I, q, h, leaf);
-	for (i = 0; i < 32; i++) {
-		tree[(r - 1)*32 + i] = leaf[i];
-	}
+	lms_compute_leafs(seed, I, leaf_offset, leaf_count, h, msg, tree + first*32);
 }
 
 __kernel void lms_leafs_compact(__global const uchar *seed, __global const uchar *I,
 	uint leaf_offset, uint leaf_count, uint h, __global uchar *leafs)
 {
-	uint id = get_global_id(0);
-	uchar leaf[32];
-	uint i;
+	__local uchar msg[5 * 18 * 64];
 
-	if (id >= leaf_count) {
-		return;
-	}
-	lms_compute_leaf(seed, I, leaf_offset + id, h, leaf);
-	for (i = 0; i < 32; i++) {
-		leafs[id*32 + i] = leaf[i];
-	}
+	lms_compute_leafs(seed, I, leaf_offset, leaf_count, h, msg, leafs);
 }
 
 __kernel void lms_internal_nodes(__global const uchar *I, uint level_first,
