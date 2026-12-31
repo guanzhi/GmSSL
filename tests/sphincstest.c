@@ -750,6 +750,73 @@ static int test_sphincs_sign_update(void)
 	return 1;
 }
 
+static int test_sphincs_signature_from_bytes(void)
+{
+	SPHINCS_SIGNATURE sig;
+	SPHINCS_SIGNATURE sig2;
+	SPHINCS_KEY key = {0};
+	SPHINCS_SIGN_CTX verify_ctx;
+	SPHINCS_FORS_SIGNATURE fors_sig;
+	SPHINCS_FORS_SIGNATURE fors_sig2;
+	uint8_t buf[SPHINCS_SIGNATURE_SIZE];
+	uint8_t fors_buf[SPHINCS_FORS_SIGNATURE_SIZE];
+	uint8_t short_sig[1] = {0};
+	uint8_t *out;
+	const uint8_t *in;
+	size_t outlen;
+	size_t inlen;
+
+	// short signature should be rejected
+	in = short_sig;
+	inlen = sizeof(short_sig);
+	if (sphincs_signature_from_bytes(&sig, &in, &inlen) != -1
+		|| sphincs_verify_init(&verify_ctx, &key, short_sig, sizeof(short_sig)) != -1) {
+		error_print();
+		return -1;
+	}
+
+	// signature round-trip
+	memset(&sig, 0x5a, sizeof(sig));
+	out = buf;
+	outlen = 0;
+	if (sphincs_signature_to_bytes(&sig, &out, &outlen) != 1
+		|| outlen != sizeof(buf)) {
+		error_print();
+		return -1;
+	}
+	in = buf;
+	inlen = sizeof(buf);
+	if (sphincs_signature_from_bytes(&sig2, &in, &inlen) != 1
+		|| inlen != 0
+		|| in != buf + sizeof(buf)
+		|| memcmp(&sig2, &sig, sizeof(sig)) != 0) {
+		error_print();
+		return -1;
+	}
+
+	// FORS signature round-trip and remaining length
+	memset(&fors_sig, 0x5a, sizeof(fors_sig));
+	out = fors_buf;
+	outlen = 0;
+	if (sphincs_fors_signature_to_bytes(&fors_sig, &out, &outlen) != 1
+		|| outlen != sizeof(fors_buf)) {
+		error_print();
+		return -1;
+	}
+	in = fors_buf;
+	inlen = sizeof(fors_buf);
+	if (sphincs_fors_signature_from_bytes(&fors_sig2, &in, &inlen) != 1
+		|| inlen != 0
+		|| in != fors_buf + sizeof(fors_buf)
+		|| memcmp(&fors_sig2, &fors_sig, sizeof(fors_sig)) != 0) {
+		error_print();
+		return -1;
+	}
+
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
 
 int main(void)
 {
@@ -774,6 +841,7 @@ int main(void)
 #endif
 
 	if (test_sphincs_fors_sign() != 1) goto err;
+	if (test_sphincs_signature_from_bytes() != 1) goto err;
 
 #ifdef ENABLE_SLOW_TEST
 	if (test_sphincs_sign() != 1) goto err;
