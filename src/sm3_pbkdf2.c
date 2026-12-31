@@ -139,8 +139,9 @@ int sm3_pbkdf2(const char *pass, size_t passlen,
 		}
 	}
 
-	memset(&ctx, 0, sizeof(ctx));
-	memset(key_block, 0, sizeof(key_block));
-	memset(tmp_block, 0, sizeof(key_block));
+	gmssl_secure_clear(&ctx, sizeof(ctx));
+	gmssl_secure_clear(&ctx_tmpl, sizeof(ctx_tmpl));
+	gmssl_secure_clear(key_block, sizeof(key_block));
+	gmssl_secure_clear(tmp_block, sizeof(tmp_block));
 	return 1;
 }

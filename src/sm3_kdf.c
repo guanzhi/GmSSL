@@ -10,6 +10,7 @@
 
 #include <string.h>
 #include <gmssl/sm3.h>
+#include <gmssl/mem.h>
 #include <gmssl/error.h>
 #include <gmssl/endian.h>
 
@@ -48,6 +49,6 @@ void sm3_kdf_finish(SM3_KDF_CTX *ctx, uint8_t *out)
 		outlen -= len;
 	}
 
-	memset(&sm3_ctx, 0, sizeof(SM3_CTX));
-	memset(dgst, 0, sizeof(dgst));
+	gmssl_secure_clear(&sm3_ctx, sizeof(SM3_CTX));
+	gmssl_secure_clear(dgst, sizeof(dgst));
 }

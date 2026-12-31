@@ -15,6 +15,7 @@
 #include <gmssl/sm2.h>
 #include <gmssl/sdf.h>
 #include <gmssl/hex.h>
+#include <gmssl/mem.h>
 #include <gmssl/error.h>
 
 
@@ -241,7 +242,7 @@ bad:
 			fprintf(stderr, "%s: read failure\n", prog);
 			goto end;
 		}
-		memset(buf, 0, sizeof(buf));
+		gmssl_secure_clear(buf, sizeof(buf));
 	}
 	if (sdf_digest_finish(&ctx, dgst) != 1) {
 		fprintf(stderr, "gmssl %s: inner error\n", prog);

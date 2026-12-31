@@ -10,6 +10,7 @@
 
 #include <string.h>
 #include <gmssl/sha2.h>
+#include <gmssl/mem.h>
 #include <gmssl/endian.h>
 
 
@@ -167,6 +168,7 @@ void sha256_finish(SHA256_CTX *ctx, unsigned char dgst[SHA256_DIGEST_SIZE])
 		PUTU32(dgst, ctx->state[i]);
 		dgst += sizeof(uint32_t);
 	}
+	gmssl_secure_clear(ctx, sizeof(*ctx));
 }
 
 
@@ -193,7 +195,7 @@ void sha224_finish(SHA224_CTX *ctx, unsigned char dgst[SHA224_DIGEST_SIZE])
 	uint8_t buf[SHA256_DIGEST_SIZE];
 	sha256_finish((SHA256_CTX *)ctx, buf);
 	memcpy(dgst, buf, SHA224_DIGEST_SIZE);
-	memset(buf, 0, sizeof(buf));
+	gmssl_secure_clear(buf, sizeof(buf));
 }
 
 
@@ -352,6 +354,7 @@ void sha512_finish(SHA512_CTX *ctx, unsigned char dgst[SHA512_DIGEST_SIZE])
 		PUTU64(dgst, ctx->state[i]);
 		dgst += sizeof(uint64_t);
 	}
+	gmssl_secure_clear(ctx, sizeof(*ctx));
 }
 
 void sha384_init(SHA384_CTX *ctx)
@@ -377,7 +380,7 @@ void sha384_finish(SHA384_CTX *ctx, unsigned char dgst[SHA384_DIGEST_SIZE])
 	unsigned char buf[SHA512_DIGEST_SIZE];
 	sha512_finish((SHA512_CTX *)ctx, buf);
 	memcpy(dgst, buf, SHA384_DIGEST_SIZE);
-	memset(buf, 0, sizeof(buf));
+	gmssl_secure_clear(buf, sizeof(buf));
 }
 
 
@@ -399,7 +402,7 @@ void sha512_256_finish(SHA512_CTX *ctx, unsigned char dgst[SHA256_DIGEST_SIZE])
 	unsigned char buf[SHA512_DIGEST_SIZE];
 	sha512_finish(ctx, buf);
 	memcpy(dgst, buf, SHA256_DIGEST_SIZE);
-	memset(buf, 0, sizeof(buf));
+	gmssl_secure_clear(buf, sizeof(buf));
 }
 
 void sha512_224_init(SHA512_CTX *ctx)
@@ -420,5 +423,5 @@ void sha512_224_finish(SHA512_CTX *ctx, unsigned char dgst[SHA224_DIGEST_SIZE])
 	unsigned char buf[SHA512_DIGEST_SIZE];
 	sha512_finish(ctx, buf);
 	memcpy(dgst, buf, SHA224_DIGEST_SIZE);
-	memset(buf, 0, sizeof(buf));
+	gmssl_secure_clear(buf, sizeof(buf));
 }
