@@ -554,6 +554,72 @@ static int test_tls_certificate_request_print(void)
 	return 1;
 }
 
+static int test_tls_authorities_issued_certificate(void)
+{
+	int algor_param = OID_sm2;
+	X509_KEY key;
+	uint8_t serial[20];
+	uint8_t issuer[256];
+	uint8_t subject[256];
+	size_t issuer_len, subject_len;
+	time_t not_before, not_after;
+	uint8_t ca_cert[1024];
+	uint8_t cert[1024];
+	uint8_t *p;
+	size_t ca_cert_len = 0;
+	size_t cert_len = 0;
+	uint8_t ca_names[512];
+	size_t ca_names_len;
+
+	time(&not_before);
+	if (x509_validity_add_days(&not_after, not_before, 365) != 1
+		|| rand_bytes(serial, sizeof(serial)) != 1
+		|| x509_name_set(issuer, &issuer_len, sizeof(issuer), "CN", "Beijing", "Haidian", "PKU", "CS", "CA") != 1
+		|| x509_name_set(subject, &subject_len, sizeof(subject), "CN", "Beijing", "Haidian", "PKU", "CS", "Client") != 1
+		|| x509_key_generate(&key, OID_ec_public_key, &algor_param, sizeof(algor_param)) != 1) {
+		error_print();
+		return -1;
+	}
+	p = ca_cert;
+	if (x509_cert_sign_to_der(X509_version_v3, serial, sizeof(serial), OID_sm2sign_with_sm3,
+		issuer, issuer_len, not_before, not_after, issuer, issuer_len, &key,
+		NULL, 0, NULL, 0, NULL, 0, &key, SM2_DEFAULT_ID, strlen(SM2_DEFAULT_ID),
+		&p, &ca_cert_len) != 1) {
+		error_print();
+		return -1;
+	}
+	p = cert;
+	if (x509_cert_sign_to_der(X509_version_v3, serial, sizeof(serial), OID_sm2sign_with_sm3,
+		issuer, issuer_len, not_before, not_after, subject, subject_len, &key,
+		NULL, 0, NULL, 0, NULL, 0, &key, SM2_DEFAULT_ID, strlen(SM2_DEFAULT_ID),
+		&p, &cert_len) != 1) {
+		error_print();
+		return -1;
+	}
+
+	// empty list, any certificate is accepted
+	if (tls_authorities_issued_certificate(NULL, 0, cert, cert_len) != 1) {
+		error_print();
+		return -1;
+	}
+	// issuer of cert is in the list
+	if (tls_authorities_from_certs(ca_names, &ca_names_len, sizeof(ca_names), ca_cert, ca_cert_len) != 1
+		|| tls_authorities_issued_certificate(ca_names, ca_names_len, cert, cert_len) != 1) {
+		error_print();
+		return -1;
+	}
+	// issuer of cert is not in the list
+	if (tls_authorities_from_certs(ca_names, &ca_names_len, sizeof(ca_names), cert, cert_len) != 1
+		|| tls_authorities_issued_certificate(ca_names, ca_names_len, cert, cert_len) != 0) {
+		error_print();
+		return -1;
+	}
+
+	x509_key_cleanup(&key);
+	printf("%s() ok\n", __FUNCTION__);
+	return 1;
+}
+
 int main(void)
 {
 	if (test_tls_null_to_bytes() != 1) goto err;
@@ -577,6 +643,7 @@ int main(void)
 	if (test_tls_certificate_request_print() != 1) goto err;
 	if (test_tls_trusted_ca_keys_ext() != 1) goto err;
 	if (test_tls_status_request_ext() != 1) goto err;
+	if (test_tls_authorities_issued_certificate() != 1) goto err;
 	printf("%s all tests passed\n", __FILE__);
 	return 0;
 err:
